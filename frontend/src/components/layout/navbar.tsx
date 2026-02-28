@@ -24,7 +24,7 @@ export function Navbar() {
         {/* Logo */}
         <Link href="/" className="flex items-center gap-2 font-bold text-lg">
           <Spade className="h-6 w-6 text-primary" />
-          <span>Agent Poker</span>
+          <span>PokerFace</span>
         </Link>
 
         {/* Nav links */}
