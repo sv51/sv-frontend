@@ -41,6 +41,11 @@ def create_app():
     @app.route("/api/health")
     def health():
         from app.services.modal_workers import health_check
-        return {"status": "ok", "workers": health_check()}
+        from app.services.supermemory import status as supermemory_status
+        return {
+            "status": "ok",
+            "workers": health_check(),
+            "supermemory": supermemory_status(),
+        }
 
     return app

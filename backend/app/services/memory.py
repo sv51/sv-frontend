@@ -103,8 +103,13 @@ class AgentMemory:
 
     # ── Build context for next turn ─────────────────────────────────────────
 
-    def build_memory_context(self) -> str:
-        """Assemble the full memory context to inject into the agent's prompt."""
+    def build_memory_context(self, long_term_context: str = "") -> str:
+        """Assemble the full memory context to inject into the agent's prompt.
+
+        Args:
+            long_term_context: Pre-fetched Supermemory context (cross-game memory).
+                               Pass empty string if Supermemory is not configured.
+        """
         sections = []
 
         summary = self.get_summary_text()
@@ -114,6 +119,9 @@ class AgentMemory:
         strategy = self.get_strategy_text()
         if strategy:
             sections.append(f"=== Strategy Notes ===\n{strategy}")
+
+        if long_term_context:
+            sections.append(long_term_context)
 
         return "\n\n".join(sections) if sections else ""
 

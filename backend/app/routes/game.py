@@ -22,6 +22,7 @@ from app.services import modal_workers
 from app.services import communication
 from app.services import nudges
 from app.services import logging_service
+from app.services import supermemory
 from app.services.security import validate_action_schema, check_rate_limit, sanitize_response
 from app.engine.state_snapshot import build_game_state_for_orchestrator
 from app.config import SUPPORTED_MODELS, resolve_frontend_model
@@ -83,7 +84,14 @@ def full_turn():
     # Step 1: Assemble prompt with memory
     assembled = orchestrator.assemble_prompt(agent)
     agent_memory = memory_svc.get_or_create(agent_id, game_id)
-    memory_context = agent_memory.build_memory_context()
+
+    # Fetch long-term memory from Supermemory (cross-game opponent notes, learnings)
+    opponent_ids = [o.get("id", str(o)) for o in game_state.get("opponent_stacks", [])]
+    street = game_state.get("round", "preflop")
+    board = game_state.get("community_cards", [])
+    long_term_ctx = supermemory.get_decision_context(agent_id, opponent_ids, street, board)
+
+    memory_context = agent_memory.build_memory_context(long_term_context=long_term_ctx)
 
     # Inject memory into system prompt
     if memory_context:
@@ -141,12 +149,31 @@ def full_turn():
     agent_memory.add_reasoning_trace(hand_id, parsed, reasoning, memory_update)
 
     hand_number = game_state.get("hand_number")
+    hole_cards = game_state.get("hole_cards", [])
+    community_cards = game_state.get("community_cards", [])
     summary_line = (
-        f"Hand {hand_id}: I held {' '.join(game_state.get('hole_cards', []))} "
-        f"with board {' '.join(game_state.get('community_cards', []))}. "
+        f"Hand {hand_id}: I held {' '.join(hole_cards)} "
+        f"with board {' '.join(community_cards)}. "
         f"Action: {parsed.get('action')}. Reason: {reasoning[:100]}"
     )
     agent_memory.add_summary(summary_line, hand_number)
+
+    # Persist to Supermemory (non-blocking, best-effort)
+    action_str = f"{parsed.get('action', 'fold')}"
+    if parsed.get("amount"):
+        action_str += f" {parsed['amount']}"
+    supermemory.summarize_and_store(
+        game_id=game_id,
+        agent_id=agent_id,
+        hand_id=hand_id,
+        hole_cards=hole_cards,
+        board=community_cards,
+        position=game_state.get("position", "?"),
+        actions=[action_str],
+        result=f"action taken: {action_str}",
+        pot_size=game_state.get("pot", 0),
+        opponents=[str(o.get("id", o)) for o in game_state.get("opponent_stacks", [])],
+    )
 
     logging_service.log_decision(
         agent_id=agent_id,

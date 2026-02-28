@@ -3,16 +3,27 @@ from __future__ import annotations
 """
 Modal worker lifecycle management.
 
-This module defines the interface for spinning up model workers on Modal GPUs.
-Actual Modal calls are stubbed — the structure is ready for when Modal is wired up.
+Manages model workers on Modal GPUs. Workers are tracked locally,
+and inference calls are dispatched to the Modal `run_inference` function.
 
 Each worker serves a specific model and can handle multiple agent requests.
 Workers are kept warm for the duration of a match to minimize cold-start latency.
 """
 
+import os
+import time
 import uuid
 from datetime import datetime, timezone
 from enum import Enum
+
+_MODAL_AVAILABLE = False
+try:
+    import modal
+    _MODAL_AVAILABLE = True
+except ImportError:
+    pass
+
+FALLBACK_ACTION = '{"action": "call", "amount": null, "reasoning": "Inference unavailable, defaulting to call."}'
 
 
 class WorkerStatus(Enum):
@@ -57,12 +68,9 @@ _workers: dict[str, ModelWorker] = {}
 
 
 def spin_up(model_key: str, hf_repo_id: str, gpu: str, table_id: str) -> ModelWorker:
-    """
-    Request a new model worker on Modal.
-    STUB: In production, this calls modal.Function or modal.Cls to start a GPU container.
-    """
+    """Register a new model worker. The actual GPU container is managed by Modal."""
     worker = ModelWorker(model_key, hf_repo_id, gpu, table_id)
-    worker.status = WorkerStatus.WARM  # stub: pretend it's immediately warm
+    worker.status = WorkerStatus.WARM
     _workers[worker.id] = worker
     return worker
 
@@ -89,32 +97,66 @@ def get_or_create_worker(model_key: str, hf_repo_id: str, gpu: str, table_id: st
 def call_inference(worker: ModelWorker, messages: list[dict], temperature: float,
                    max_tokens: int = 512) -> dict:
     """
-    Send an inference request to a Modal worker.
-    STUB: Returns a placeholder. In production, this calls the Modal function remotely.
+    Send an inference request to Modal.
 
-    Returns: {"raw_response": str, "latency_ms": int, "tokens_used": int}
+    Calls the deployed `run_inference` function which loads the model
+    via vLLM on a GPU container and returns the raw response.
+
+    Falls back to a safe default action if Modal is unavailable or errors.
+
+    Returns: {"raw_response": str, "latency_ms": float, "tokens_used": int}
     """
     worker.status = WorkerStatus.BUSY
     worker.requests_served += 1
     worker.last_request_at = datetime.now(timezone.utc).isoformat()
 
-    # ── STUB: Replace with actual Modal call ────────────────────────────
-    # result = modal.Function.lookup("poker-inference", "run").remote(
-    #     hf_repo_id=worker.hf_repo_id,
-    #     messages=messages,
-    #     temperature=temperature,
-    #     max_tokens=max_tokens,
-    # )
-    stub_response = {
-        "raw_response": '{"action": "call", "reasoning": "[STUB] Modal inference not connected yet."}',
-        "latency_ms": 0,
-        "tokens_used": 0,
-        "stub": True,
-    }
-    # ────────────────────────────────────────────────────────────────────
+    if not _MODAL_AVAILABLE:
+        worker.status = WorkerStatus.WARM
+        worker.error_message = "modal package not installed"
+        return {
+            "raw_response": FALLBACK_ACTION,
+            "latency_ms": 0,
+            "tokens_used": 0,
+            "stub": True,
+            "error": "modal package not installed",
+        }
 
-    worker.status = WorkerStatus.WARM
-    return stub_response
+    try:
+        t0 = time.perf_counter()
+
+        fn = modal.Function.from_name("agent-poker-inference", "run_inference")
+        result = fn.remote(
+            hf_repo_id=worker.hf_repo_id,
+            messages=messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            gpu=worker.gpu,
+        )
+
+        latency_ms = (time.perf_counter() - t0) * 1000
+        worker.status = WorkerStatus.WARM
+        worker.error_message = None
+
+        return {
+            "raw_response": result.get("raw_response", FALLBACK_ACTION),
+            "latency_ms": round(latency_ms, 1),
+            "tokens_used": result.get("tokens_used", 0),
+            "prompt_tokens": result.get("prompt_tokens", 0),
+            "finish_reason": result.get("finish_reason", ""),
+            "stub": False,
+        }
+
+    except Exception as e:
+        worker.status = WorkerStatus.ERROR
+        worker.error_message = f"{type(e).__name__}: {str(e)[:200]}"
+
+        return {
+            "raw_response": FALLBACK_ACTION,
+            "latency_ms": 0,
+            "tokens_used": 0,
+            "stub": True,
+            "error": worker.error_message,
+        }
 
 
 def stop_worker(worker_id: str) -> bool:
@@ -145,4 +187,11 @@ def health_check() -> dict:
     total = len(_workers)
     warm = sum(1 for w in _workers.values() if w.status == WorkerStatus.WARM)
     busy = sum(1 for w in _workers.values() if w.status == WorkerStatus.BUSY)
-    return {"total": total, "warm": warm, "busy": busy}
+    errors = sum(1 for w in _workers.values() if w.status == WorkerStatus.ERROR)
+    return {
+        "total": total,
+        "warm": warm,
+        "busy": busy,
+        "errors": errors,
+        "modal_available": _MODAL_AVAILABLE,
+    }
