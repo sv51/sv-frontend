@@ -25,7 +25,6 @@
 *.pem
 
 # environment
-.env
 .env.local
 .env.*.local
 
@@ -44,3 +43,5 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+/src/generated/prisma
