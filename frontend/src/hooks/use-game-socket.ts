@@ -28,6 +28,7 @@ export function useGameSocket(roomCode: string | null) {
     socketRef.current = socket;
 
     socket.on("connect", () => {
+      console.log("✅ Socket connected");
       setConnected(true);
       socket.emit("join-room", { roomCode });
     });
@@ -38,15 +39,18 @@ export function useGameSocket(roomCode: string | null) {
 
     // Full game state snapshot (on join or reconnect)
     socket.on("game-started", (state: GameState) => {
+      console.log("🎮 Game started:", state);
       setGameState(state);
     });
 
     socket.on("game-state", (state: GameState) => {
+      console.log("📊 Game state updated:", state);
       setGameState(state);
     });
 
     // Cards dealt to players
     socket.on("cards-dealt", (data: { seatIndex: number; cards: [Card, Card] }) => {
+      console.log("🃏 Cards dealt:", data);
       updatePlayer(data.seatIndex, { holeCards: data.cards });
     });
 
@@ -54,6 +58,7 @@ export function useGameSocket(roomCode: string | null) {
     socket.on(
       "player-action",
       (data: { seatIndex: number; action: PlayerAction; amount?: number; pot: number; nextActive: number }) => {
+        console.log("♠️ Player action:", data);
         playerAction(data.seatIndex, data.action, data.amount);
         setPot(data.pot);
         setActivePlayer(data.nextActive);
@@ -68,18 +73,21 @@ export function useGameSocket(roomCode: string | null) {
 
     // Community cards revealed (flop/turn/river)
     socket.on("community-reveal", (data: { phase: GameState["phase"]; cards: Card[] }) => {
+      console.log("🌊 Community cards revealed:", data);
       setPhase(data.phase);
       setCommunityCards(data.cards);
     });
 
     // Showdown
     socket.on("showdown", (result: HandResult) => {
+      console.log("🏆 Showdown:", result);
       setPhase("showdown");
       setHandResult(result);
     });
 
     // New round
     socket.on("round-end", () => {
+      console.log("🔄 Round ended, resetting...");
       // Give time for result modal, then reset
       setTimeout(() => {
         resetHand();
@@ -99,7 +107,7 @@ export function useGameSocket(roomCode: string | null) {
       socket.off("round-end");
       disconnectSocket();
     };
-  }, [roomCode]);
+  }, [roomCode, setGameState, setPhase, setCommunityCards, setPot, updatePlayer, setActivePlayer, addActionLog, playerAction, setHandResult, setConnected, resetHand]);
 
   return socketRef.current;
 }

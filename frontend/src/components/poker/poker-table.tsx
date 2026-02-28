@@ -7,12 +7,16 @@ import { CommunityCards } from "./community-cards";
 import { PotDisplay } from "./pot-display";
 import { PhaseIndicator } from "./phase-indicator";
 import { ActionLog } from "./action-log";
+import { GameActionPanel } from "./game-action-panel";
 import { HandResultModal } from "./hand-result-modal";
 import { Card } from "@/components/ui/card";
 
 interface PokerTableProps {
   gameState: GameState;
   handResult: HandResult | null;
+  currentUserId?: string;
+  onAction?: (action: string, amount?: number) => void;
+  onAgentPrompt?: (prompt: string) => void;
   onNextHand?: () => void;
 }
 
@@ -26,7 +30,14 @@ const SEAT_POSITIONS: { x: string; y: string }[] = [
   { x: "90%", y: "60%" },   // Seat 4 — right
 ];
 
-export function PokerTable({ gameState, handResult, onNextHand }: PokerTableProps) {
+export function PokerTable({ 
+  gameState, 
+  handResult, 
+  currentUserId,
+  onAction,
+  onAgentPrompt,
+  onNextHand 
+}: PokerTableProps) {
   const [showResult, setShowResult] = useState(false);
 
   // Show result modal when hand result arrives
@@ -59,15 +70,36 @@ export function PokerTable({ gameState, handResult, onNextHand }: PokerTableProp
               key={player.userId}
               player={player}
               position={SEAT_POSITIONS[i] ?? SEAT_POSITIONS[0]}
+              isCurrentUser={player.userId === currentUserId}
             />
           ))}
         </div>
       </div>
 
-      {/* Action Log sidebar */}
-      <Card className="w-64 shrink-0 hidden lg:flex flex-col overflow-hidden">
-        <ActionLog entries={gameState.actionLog} />
-      </Card>
+      {/* Sidebar: Action Log + Game Action Panel */}
+      <div className="w-80 shrink-0 hidden lg:flex flex-col gap-3 overflow-hidden">
+        {/* Action Log */}
+        <Card className="flex-1 overflow-hidden">
+          <ActionLog entries={gameState.actionLog} />
+        </Card>
+
+        {/* Game Action Panel */}
+        {currentUserId && (
+          <Card className="shrink-0 p-4">
+            <GameActionPanel
+              currentPlayer={gameState.players.find(p => p.userId === currentUserId) || null}
+              canAct={gameState.activePlayerIndex !== undefined && gameState.players[gameState.activePlayerIndex]?.userId === currentUserId}
+              onFold={() => onAction?.("fold")}
+              onCheck={() => onAction?.("check")}
+              onCall={() => onAction?.("call")}
+              onRaise={(amount) => onAction?.("raise", amount)}
+              onAllIn={() => onAction?.("all-in")}
+              onAgentPrompt={onAgentPrompt}
+              currentBet={gameState.currentBet}
+            />
+          </Card>
+        )}
+      </div>
 
       {/* Hand result modal */}
       <HandResultModal
