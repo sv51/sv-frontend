@@ -4,15 +4,15 @@ from __future__ import annotations
 Core orchestration service.
 
 Manages agent configurations in memory and assembles final prompts
-by merging system prompt + personality + risk calibration.
+by merging personality prompt + play style + risk calibration +
+deception/bluff guidance + opponent modeling depth.
 
 Models are not called here — this service only *prepares* the payload
 that will be sent to Modal (open-source) or an API provider later.
 """
 
-from app.config import SUPPORTED_MODELS
+from app.config import SUPPORTED_MODELS, PLAY_STYLES
 from app.models.agent_config import AgentConfig
-from app.presets.personalities import get_personality
 from app.presets.prompts import get_template
 
 _agents: dict[str, AgentConfig] = {}
@@ -30,7 +30,9 @@ def get_agent(agent_id: str) -> AgentConfig | None:
     return _agents.get(agent_id)
 
 
-def list_agents() -> list[AgentConfig]:
+def list_agents(user_id: str | None = None) -> list[AgentConfig]:
+    if user_id:
+        return [a for a in _agents.values() if a.user_id == user_id]
     return list(_agents.values())
 
 
@@ -77,55 +79,81 @@ def _build_risk_clause(risk_score: float) -> str:
     )
 
 
+def _build_deception_clause(bluff_freq: float) -> str:
+    """Translate bluff frequency (0-1) to prompt guidance."""
+    if bluff_freq <= 0.15:
+        return "You almost never bluff. Only bet when you have strong hands."
+    if bluff_freq <= 0.35:
+        return "You bluff occasionally but mostly play straightforward poker."
+    if bluff_freq <= 0.55:
+        return "You have a balanced bluffing range. Mix bluffs and value bets."
+    if bluff_freq <= 0.75:
+        return "You bluff frequently, often representing stronger hands than you hold."
+    return "You are a prolific bluffer. Deception is your primary weapon."
+
+
+def _build_depth_clause(depth: int) -> str:
+    """Translate opponent model depth (1-5) to prompt guidance."""
+    if depth <= 1:
+        return "Focus on your own cards. Do not try to model opponent behavior."
+    if depth <= 2:
+        return "Consider basic opponent tendencies (tight vs loose, aggressive vs passive)."
+    if depth <= 3:
+        return (
+            "Actively model opponents: track their betting patterns, adjust to their "
+            "tendencies, and exploit predictable players."
+        )
+    if depth <= 4:
+        return (
+            "Deeply analyze opponents: consider their likely hand ranges based on "
+            "actions, and think about what they think you have."
+        )
+    return (
+        "Perform elite-level opponent modeling. Think multiple levels deep: what "
+        "do they have, what do they think you have, and what do they think you "
+        "think they have. Exploit meta-game dynamics."
+    )
+
+
 def assemble_prompt(agent: AgentConfig) -> dict:
     """
-    Build the final assembled prompt from system prompt, personality,
-    and risk calibration. Returns the full config payload ready for
-    dispatch to Modal or an API provider.
+    Build the final assembled prompt from personality prompt, play style,
+    risk calibration, deception, and opponent modeling depth.
+    Returns the full config payload ready for dispatch to Modal or an API provider.
     """
     sections: list[str] = []
 
-    if agent.system_prompt:
-        sections.append(agent.system_prompt)
-    else:
-        default_template = get_template("default")
-        if default_template:
-            sections.append(default_template["template"])
+    default_template = get_template("default")
+    if default_template:
+        sections.append(default_template["template"])
 
-    personality_data = get_personality(agent.personality)
-    if personality_data:
-        sections.append(personality_data["prompt_injection"])
+    if agent.personality_prompt:
+        sections.append(f"Agent personality: {agent.personality_prompt}")
 
-    if agent.personality_traits:
-        trait_lines = []
-        for trait, value in agent.personality_traits.items():
-            label = (
-                "very low" if value < 0.2 else
-                "low" if value < 0.4 else
-                "moderate" if value < 0.6 else
-                "high" if value < 0.8 else
-                "very high"
-            )
-            trait_lines.append(f"- {trait.replace('_', ' ').title()}: {label} ({value:.2f})")
-        sections.append("Behavioral trait overrides:\n" + "\n".join(trait_lines))
+    style_data = agent.play_style_data
+    if style_data:
+        sections.append(style_data["prompt_injection"])
 
     sections.append(_build_risk_clause(agent.risk_score))
+    sections.append(_build_deception_clause(agent.bluff_frequency))
+    sections.append(_build_depth_clause(agent.opponent_model_depth))
 
     assembled_prompt = "\n\n".join(sections)
 
-    model_meta = SUPPORTED_MODELS.get(agent.model, {})
+    resolved = agent.resolved_model
+    model_meta = SUPPORTED_MODELS.get(resolved, {})
     payload = {
         "agent_id": agent.id,
         "agent_name": agent.name,
-        "model": agent.model,
+        "frontend_model": agent.base_llm,
+        "resolved_model": resolved,
         "model_type": model_meta.get("type", "unknown"),
         "temperature": agent.temperature,
         "risk_score": agent.risk_score,
-        "personality": agent.personality,
+        "play_style": agent.play_style,
         "assembled_system_prompt": assembled_prompt,
     }
 
-    # Open-source models include Modal deployment hints
     if model_meta.get("type") == "open_source":
         payload["modal_config"] = {
             "hf_repo_id": model_meta["hf_repo_id"],

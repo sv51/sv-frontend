@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from flask import Blueprint, request, jsonify
 
 from app.services import orchestrator
@@ -22,7 +24,8 @@ def create_agent():
 
 @agents_bp.route("/agents", methods=["GET"])
 def list_agents():
-    agents = orchestrator.list_agents()
+    user_id = request.args.get("userId")
+    agents = orchestrator.list_agents(user_id=user_id)
     return jsonify([a.to_dict() for a in agents])
 
 
@@ -64,10 +67,7 @@ def delete_agent(agent_id: str):
 
 @agents_bp.route("/agents/<agent_id>/assemble", methods=["POST"])
 def assemble_prompt(agent_id: str):
-    """
-    Preview the fully-assembled prompt for a configured agent.
-    Includes Modal deployment config for open-source models.
-    """
+    """Preview the fully-assembled prompt for a configured agent."""
     agent = orchestrator.get_agent(agent_id)
     if not agent:
         return jsonify({"error": "Agent not found."}), 404

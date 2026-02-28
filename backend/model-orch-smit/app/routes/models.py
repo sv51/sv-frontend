@@ -1,6 +1,17 @@
+from __future__ import annotations
+
 from flask import Blueprint, jsonify, request
 
-from app.config import SUPPORTED_MODELS, MODAL_GPU_TIERS, DEFAULTS, get_enabled_models, get_all_models_by_type
+from app.config import (
+    SUPPORTED_MODELS,
+    MODAL_GPU_TIERS,
+    DEFAULTS,
+    PLAY_STYLES,
+    FRONTEND_MODELS,
+    FRONTEND_MODEL_MAP,
+    get_enabled_models,
+    get_all_models_by_type,
+)
 from app.presets.personalities import list_personalities
 from app.presets.prompts import list_templates
 
@@ -27,11 +38,7 @@ def _serialize_model(key: str, m: dict) -> dict:
 
 @models_bp.route("/models", methods=["GET"])
 def get_models():
-    """
-    List models. Optional query params:
-      ?type=open_source|api   — filter by model type
-      ?enabled_only=true      — only show enabled models (default: true)
-    """
+    """List backend models. For frontend model picker use /models/frontend."""
     model_type = request.args.get("type")
     enabled_only = request.args.get("enabled_only", "true").lower() == "true"
 
@@ -46,14 +53,30 @@ def get_models():
 
     return jsonify({
         "models": models,
-        "default": DEFAULTS["model"],
+        "default": DEFAULTS["baseLLM"],
         "total": len(models),
     })
 
 
+@models_bp.route("/models/frontend", methods=["GET"])
+def get_frontend_models():
+    """Return the model list matching the frontend LLM_MODELS constant.
+
+    Response shape matches frontend constants.ts LLM_MODELS:
+        [{ value, label, description, resolvedBackendModel }]
+    """
+    enriched = []
+    for m in FRONTEND_MODELS:
+        enriched.append({
+            **m,
+            "resolvedBackendModel": FRONTEND_MODEL_MAP.get(m["value"], m["value"]),
+        })
+    return jsonify({"models": enriched, "default": DEFAULTS["baseLLM"]})
+
+
 @models_bp.route("/models/grouped", methods=["GET"])
 def get_models_grouped():
-    """All models grouped by type, showing enabled/disabled status."""
+    """All backend models grouped by type."""
     grouped = get_all_models_by_type()
     result = {}
     for mtype, model_dict in grouped.items():
@@ -73,6 +96,16 @@ def get_gpu_tiers():
         for name, spec in MODAL_GPU_TIERS.items()
     ]
     return jsonify({"gpu_tiers": tiers})
+
+
+@models_bp.route("/play-styles", methods=["GET"])
+def get_play_styles():
+    """Return play styles matching frontend PLAY_STYLES constant."""
+    styles = [
+        {"value": key, "label": data["label"], "description": data["description"]}
+        for key, data in PLAY_STYLES.items()
+    ]
+    return jsonify({"playStyles": styles})
 
 
 @models_bp.route("/presets/personalities", methods=["GET"])

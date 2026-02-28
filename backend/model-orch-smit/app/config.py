@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 """
-Central configuration: model registry, Modal GPU tiers, and defaults.
+Central configuration: model registry, Modal GPU tiers, play styles, and defaults.
 
 Models are split into two categories:
   - open_source: HuggingFace models deployed on Modal GPUs (enabled by default)
   - api:         Proprietary API models like GPT-4o, Claude (disabled until keys are configured)
+
+The frontend uses short model aliases (baseLLM field). FRONTEND_MODEL_MAP translates
+those to the canonical backend model keys used for inference.
 """
 
 # ── GPU tiers available on Modal ────────────────────────────────────────────
@@ -17,6 +20,71 @@ MODAL_GPU_TIERS = {
     "A100-80GB": {"vram_gb": 80, "description": "Top tier, required for 70B models"},
     "H100":  {"vram_gb": 80,  "description": "Fastest available, ideal for 70B+"},
 }
+
+# ── Play styles (matches frontend PLAY_STYLES exactly) ─────────────────────
+PLAY_STYLES = {
+    "tight-aggressive": {
+        "label": "Tight-Aggressive (TAG)",
+        "description": "Plays few hands, bets aggressively when in",
+        "prompt_injection": (
+            "You play a tight-aggressive style. Be selective with starting hands "
+            "but bet and raise aggressively when you enter a pot. Fold weak holdings "
+            "without hesitation."
+        ),
+        "traits": {"aggression": 0.8, "patience": 0.8, "bluff_frequency": 0.3},
+    },
+    "loose-aggressive": {
+        "label": "Loose-Aggressive (LAG)",
+        "description": "Plays many hands, applies constant pressure",
+        "prompt_injection": (
+            "You play a loose-aggressive style. Enter many pots and apply relentless "
+            "pressure with bets and raises. Keep opponents guessing and off-balance."
+        ),
+        "traits": {"aggression": 0.9, "patience": 0.3, "bluff_frequency": 0.6},
+    },
+    "tight-passive": {
+        "label": "Tight-Passive (Rock)",
+        "description": "Plays few hands, rarely raises",
+        "prompt_injection": (
+            "You play a tight-passive style. Only enter pots with strong hands and "
+            "prefer to check and call rather than bet or raise. Avoid confrontation "
+            "unless you have a premium holding."
+        ),
+        "traits": {"aggression": 0.2, "patience": 0.9, "bluff_frequency": 0.1},
+    },
+    "loose-passive": {
+        "label": "Loose-Passive (Calling Station)",
+        "description": "Plays many hands, mostly calls",
+        "prompt_injection": (
+            "You play a loose-passive style. You like to see flops with many hands "
+            "and mostly call rather than raise. You are curious about what the next "
+            "card will bring."
+        ),
+        "traits": {"aggression": 0.2, "patience": 0.3, "bluff_frequency": 0.15},
+    },
+}
+
+# ── Frontend model alias → backend canonical model key ─────────────────────
+# The frontend uses these short keys in the baseLLM select dropdown.
+# Each maps to the real backend model that will be used for inference.
+FRONTEND_MODEL_MAP = {
+    "gpt-4o-mini":   "mistral-7b-instruct",
+    "claude-haiku":  "devstral-small-24b",
+    "gemma-2b":      "llama-3.1-8b-instruct",
+    "phi-3-mini":    "qwen3.5-27b",
+    "llama-3.1-8b":  "llama-3.1-8b-instruct",
+}
+
+# Frontend display metadata for each alias (shown in the model picker)
+FRONTEND_MODELS = [
+    {"value": "gpt-4o-mini",  "label": "GPT-4o Mini",     "description": "Fast & capable (OpenAI)"},
+    {"value": "claude-haiku", "label": "Claude Haiku",     "description": "Quick & efficient (Anthropic)"},
+    {"value": "gemma-2b",     "label": "Gemma 2B",         "description": "Lightweight open model (Google)"},
+    {"value": "phi-3-mini",   "label": "Phi-3 Mini",       "description": "Small but mighty (Microsoft)"},
+    {"value": "llama-3.1-8b", "label": "Llama 3.1 8B",     "description": "Open-source powerhouse (Meta)"},
+]
+
+VALID_FRONTEND_MODEL_KEYS = set(FRONTEND_MODEL_MAP.keys())
 
 # ── Model Registry ──────────────────────────────────────────────────────────
 SUPPORTED_MODELS = {
@@ -156,6 +224,11 @@ SUPPORTED_MODELS = {
 }
 
 
+def resolve_frontend_model(base_llm: str) -> str:
+    """Resolve a frontend model alias to the canonical backend model key."""
+    return FRONTEND_MODEL_MAP.get(base_llm, base_llm)
+
+
 def get_enabled_models(model_type: str | None = None) -> dict:
     """Return only models that are currently enabled, optionally filtered by type."""
     return {
@@ -172,14 +245,23 @@ def get_all_models_by_type() -> dict:
     return result
 
 
-# ── Defaults (pointing at an open-source model) ────────────────────────────
+# ── Defaults matching frontend DEFAULT_AGENT_VALUES ─────────────────────────
 DEFAULTS = {
-    "model": "mistral-7b-instruct",
+    "baseLLM": "gpt-4o-mini",
+    "riskTolerance": 50,
+    "deception": 30,
+    "personalityPrompt": "",
+    "playStyle": "tight-aggressive",
+    "opponentModelDepth": 2,
     "temperature": 0.7,
-    "risk_score": 0.5,
-    "system_prompt": "",
-    "personality": "balanced",
 }
+
+# ── Game constants matching frontend ────────────────────────────────────────
+MAX_PLAYERS = 5
+STARTING_CHIPS = 1000
+SMALL_BLIND = 10
+BIG_BLIND = 20
+ROOM_CODE_LENGTH = 6
 
 
 class Config:
@@ -187,3 +269,4 @@ class Config:
     SUPPORTED_MODELS = SUPPORTED_MODELS
     MODAL_GPU_TIERS = MODAL_GPU_TIERS
     DEFAULTS = DEFAULTS
+    PLAY_STYLES = PLAY_STYLES
