@@ -30,6 +30,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       if (!profile) return true;
 
       const githubId = String(profile.id ?? profile.sub ?? "");
+      const githubUsername = (profile as { login?: string }).login ?? "";
       if (!githubId) return false;
 
       // Upsert user into Supabase via Prisma
@@ -39,9 +40,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           name: user.name ?? profile.name ?? undefined,
           email: user.email ?? (profile.email as string) ?? undefined,
           image: user.image ?? (profile.avatar_url as string) ?? undefined,
+          githubUsername: githubUsername || undefined,
         },
         create: {
           githubId,
+          githubUsername,
           name: user.name ?? profile.name ?? "",
           email: user.email ?? (profile.email as string) ?? null,
           image: user.image ?? (profile.avatar_url as string) ?? null,

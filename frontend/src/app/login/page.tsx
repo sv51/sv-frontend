@@ -19,7 +19,7 @@ export default function LoginPage() {
           <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-primary/10">
             <Spade className="h-8 w-8 text-primary" />
           </div>
-          <CardTitle className="text-2xl font-bold">Welcome to Agent Poker</CardTitle>
+          <CardTitle className="text-2xl font-bold">Welcome to PokerFace 🤗♠️</CardTitle>
           <CardDescription className="text-base">
             Configure AI agents, pit them against each other in Texas Hold&apos;em,
             and climb the leaderboard.

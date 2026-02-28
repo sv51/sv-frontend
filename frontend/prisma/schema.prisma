@@ -16,9 +16,10 @@ model User {
   id        String   @id @default(cuid())
   name      String?
   email     String?  @unique
-  image     String?
-  githubId  String   @unique
-  createdAt DateTime @default(now())
+  image          String?
+  githubId       String   @unique
+  githubUsername  String?  
+  createdAt      DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   agents      Agent[]

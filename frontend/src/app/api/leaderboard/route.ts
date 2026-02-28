@@ -4,10 +4,8 @@ import { prisma } from "@/lib/prisma";
 // GET /api/leaderboard — top players
 export async function GET() {
   const stats = await prisma.userStats.findMany({
-    where: { gamesPlayed: { gt: 0 } },
     include: {
       user: {
-        select: { id: true, name: true, image: true, githubId: true },
         include: {
           agents: {
             orderBy: { updatedAt: "desc" },
@@ -27,7 +25,7 @@ export async function GET() {
       id: s.user.id,
       name: s.user.name ?? "Anonymous",
       image: s.user.image ?? "",
-      githubUsername: s.user.githubId, // Using githubId as fallback
+      githubUsername: s.user.githubUsername || s.user.githubId,
     },
     agentName: s.user.agents[0]?.name ?? "No Agent",
     gamesPlayed: s.gamesPlayed,

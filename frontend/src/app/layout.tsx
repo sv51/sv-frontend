@@ -15,7 +15,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "PokerFace",
+  title: "PokerFace 🤗♠️",
   description: "AI Agent Poker — Configure AI agents and watch them play Texas Hold'em",
 };
 
