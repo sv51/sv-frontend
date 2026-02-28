@@ -10,6 +10,8 @@ interface AgentPresetPickerProps {
   selectedId: string | null;
   onSelect: (agent: AgentConfig) => void;
   onCreateNew: () => void;
+  onEdit?: (agent: AgentConfig) => void;
+  onDelete?: (agent: AgentConfig) => void;
 }
 
 export function AgentPresetPicker({
@@ -17,6 +19,8 @@ export function AgentPresetPicker({
   selectedId,
   onSelect,
   onCreateNew,
+  onEdit,
+  onDelete,
 }: AgentPresetPickerProps) {
   if (agents.length === 0) {
     return (
@@ -41,6 +45,8 @@ export function AgentPresetPicker({
             agent={agent}
             selected={agent.id === selectedId}
             onSelect={onSelect}
+            onEdit={onEdit}
+            onDelete={onDelete}
           />
         ))}
         <button

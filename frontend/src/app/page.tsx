@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
 import { LeaderboardTable } from "@/components/leaderboard/leaderboard-table";
@@ -16,66 +16,16 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Spade, ArrowRight, Users, Bot } from "lucide-react";
 import type { LeaderboardEntry } from "@/types";
 
-// Mock leaderboard data for development
-const MOCK_LEADERBOARD: LeaderboardEntry[] = [
-  {
-    rank: 1,
-    user: { id: "u1", name: "Sarah Chen", image: "", githubUsername: "sarahc" },
-    agentName: "Neural Bluffer",
-    gamesPlayed: 142,
-    winRate: 68.3,
-    totalEarnings: 15200,
-    biggestPot: 3400,
-  },
-  {
-    rank: 2,
-    user: { id: "u2", name: "James Wilson", image: "", githubUsername: "jwilson" },
-    agentName: "DeepStack Jr.",
-    gamesPlayed: 98,
-    winRate: 61.2,
-    totalEarnings: 9800,
-    biggestPot: 2800,
-  },
-  {
-    rank: 3,
-    user: { id: "u3", name: "Alex Rivera", image: "", githubUsername: "arivera" },
-    agentName: "The Calculator",
-    gamesPlayed: 201,
-    winRate: 55.7,
-    totalEarnings: 7400,
-    biggestPot: 4100,
-  },
-  {
-    rank: 4,
-    user: { id: "u4", name: "Mika Tanaka", image: "", githubUsername: "mtanaka" },
-    agentName: "Zen Master",
-    gamesPlayed: 76,
-    winRate: 52.6,
-    totalEarnings: 3200,
-    biggestPot: 1900,
-  },
-  {
-    rank: 5,
-    user: { id: "u5", name: "Chris Lee", image: "", githubUsername: "clee" },
-    agentName: "Chaos Agent",
-    gamesPlayed: 163,
-    winRate: 48.5,
-    totalEarnings: 1100,
-    biggestPot: 5200,
-  },
-  {
-    rank: 6,
-    user: { id: "u6", name: "Pat Murphy", image: "", githubUsername: "pmurphy" },
-    agentName: "The Grinder",
-    gamesPlayed: 310,
-    winRate: 45.2,
-    totalEarnings: -800,
-    biggestPot: 2300,
-  },
-];
-
 export default function Home() {
   const { data: session } = useSession();
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
+
+  useEffect(() => {
+    fetch("/api/leaderboard")
+      .then((res) => (res.ok ? res.json() : []))
+      .then(setLeaderboard)
+      .catch(() => setLeaderboard([]));
+  }, []);
 
   return (
     <div className="container max-w-6xl mx-auto py-8 px-4 space-y-12">
@@ -188,7 +138,7 @@ export default function Home() {
             <Card>
               <CardContent className="p-0">
                 <LeaderboardTable
-                  entries={MOCK_LEADERBOARD}
+                  entries={leaderboard}
                   currentUserId={session?.user?.id}
                 />
               </CardContent>
@@ -198,7 +148,7 @@ export default function Home() {
             <Card>
               <CardContent className="p-0">
                 <LeaderboardTable
-                  entries={MOCK_LEADERBOARD.slice(0, 3)}
+                  entries={leaderboard.slice(0, 10)}
                   currentUserId={session?.user?.id}
                 />
               </CardContent>
@@ -208,7 +158,7 @@ export default function Home() {
             <Card>
               <CardContent className="p-0">
                 <LeaderboardTable
-                  entries={MOCK_LEADERBOARD.slice(0, 2)}
+                  entries={leaderboard.slice(0, 5)}
                   currentUserId={session?.user?.id}
                 />
               </CardContent>

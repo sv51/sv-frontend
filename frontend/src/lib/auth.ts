@@ -1,5 +1,6 @@
 import NextAuth from "next-auth";
 import GitHub from "next-auth/providers/github";
+import { prisma } from "@/lib/prisma";
 
 if (!process.env.GITHUB_ID || !process.env.GITHUB_SECRET) {
   throw new Error(
@@ -12,7 +13,6 @@ if (!process.env.NEXTAUTH_SECRET) {
 }
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
-  // @ts--expect-error - NextAuth types for v5 beta can be quirky
   secret: process.env.NEXTAUTH_SECRET,
   providers: [
     GitHub({
@@ -26,21 +26,59 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     error: "/login",
   },
   callbacks: {
-    async signIn({ user, account, profile }) {
-      // Allow sign in
+    async signIn({ user, profile }) {
+      if (!profile) return true;
+
+      const githubId = String(profile.id ?? profile.sub ?? "");
+      if (!githubId) return false;
+
+      // Upsert user into Supabase via Prisma
+      await prisma.user.upsert({
+        where: { githubId },
+        update: {
+          name: user.name ?? profile.name ?? undefined,
+          email: user.email ?? (profile.email as string) ?? undefined,
+          image: user.image ?? (profile.avatar_url as string) ?? undefined,
+        },
+        create: {
+          githubId,
+          name: user.name ?? profile.name ?? "",
+          email: user.email ?? (profile.email as string) ?? null,
+          image: user.image ?? (profile.avatar_url as string) ?? null,
+        },
+      });
+
+      // Also create a UserStats row if it doesn't exist
+      const dbUser = await prisma.user.findUnique({ where: { githubId } });
+      if (dbUser) {
+        await prisma.userStats.upsert({
+          where: { userId: dbUser.id },
+          update: {},
+          create: { userId: dbUser.id },
+        });
+      }
+
       return true;
     },
-    async jwt({ token, profile, account }) {
+    async jwt({ token, profile }) {
       if (profile) {
-        token.id = profile.id || profile.sub;
+        const githubId = String(profile.id ?? profile.sub ?? "");
+        // Look up the Prisma user to store the DB id in the token
+        const dbUser = await prisma.user.findUnique({ where: { githubId } });
+        if (dbUser) {
+          token.dbUserId = dbUser.id;
+        }
+        token.githubId = githubId;
         token.githubUsername = (profile as { login?: string }).login || "";
       }
       return token;
     },
     async session({ session, token }) {
       if (session.user) {
-        session.user.id = token.id as string;
+        session.user.id = (token.dbUserId as string) ?? "";
         session.user.name = token.name;
+        (session.user as { githubUsername?: string }).githubUsername =
+          token.githubUsername as string;
       }
       return session;
     },
