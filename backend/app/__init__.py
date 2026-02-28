@@ -1,0 +1,46 @@
+from flask import Flask
+from flask_cors import CORS
+from flask_socketio import SocketIO
+
+socketio = SocketIO()
+
+
+def create_app():
+    app = Flask(__name__)
+    CORS(app)
+
+    app.config.from_object("app.config.Config")
+
+    socketio.init_app(app, cors_allowed_origins="*", async_mode="threading")
+
+    from app.routes.agents import agents_bp
+    from app.routes.models import models_bp
+    from app.routes.matches import matches_bp
+    from app.routes.leaderboard import leaderboard_bp
+    from app.routes.game import game_bp
+    from app.routes.tables import tables_bp
+    from app.routes.rooms import rooms_bp
+
+    app.register_blueprint(agents_bp, url_prefix="/api")
+    app.register_blueprint(models_bp, url_prefix="/api")
+    app.register_blueprint(matches_bp, url_prefix="/api")
+    app.register_blueprint(leaderboard_bp, url_prefix="/api")
+    app.register_blueprint(game_bp, url_prefix="/api")
+    app.register_blueprint(tables_bp, url_prefix="/api")
+    app.register_blueprint(rooms_bp, url_prefix="/api")
+
+    from app.sockets.table_namespace import register_socket_events
+    from app.routes.tables import get_table_store
+
+    class TableManager:
+        def get(self, table_id):
+            return get_table_store().get(table_id)
+
+    register_socket_events(socketio, TableManager())
+
+    @app.route("/api/health")
+    def health():
+        from app.services.modal_workers import health_check
+        return {"status": "ok", "workers": health_check()}
+
+    return app
