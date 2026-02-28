@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { useSession, signOut } from "next-auth/react";
 import { useTheme } from "next-themes";
+import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
@@ -12,7 +14,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Moon, Sun, Spade, LogOut, User, LayoutDashboard } from "lucide-react";
+import { Moon, Sun, LogOut, User, LayoutDashboard } from "lucide-react";
 
 export function Navbar() {
   const { data: session } = useSession();
@@ -23,7 +25,18 @@ export function Navbar() {
       <div className="container flex h-16 items-center justify-between px-4 mx-auto max-w-7xl">
         {/* Logo */}
         <Link href="/" className="flex items-center gap-2 font-bold text-lg">
-          <Spade className="h-6 w-6 text-primary" />
+          <motion.div
+            animate={{ rotate: 360 }}
+            transition={{ duration: 3, repeat: Infinity, ease: "linear" }}
+          >
+            <Image
+              src="/favicon.ico"
+              alt="PokerFace"
+              width={24}
+              height={24}
+              className="h-6 w-6"
+            />
+          </motion.div>
           <span>PokerFace 🤗♠️</span>
         </Link>
 

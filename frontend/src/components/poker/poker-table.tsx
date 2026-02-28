@@ -60,7 +60,7 @@ export function PokerTable({
             {/* Center content */}
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-4">
               <PotDisplay amount={gameState.pot} />
-              <CommunityCards cards={gameState.communityCards} />
+              <CommunityCards cards={gameState.communityCards} phase={gameState.phase} />
             </div>
           </div>
 
@@ -88,14 +88,7 @@ export function PokerTable({
           <Card className="shrink-0 p-4">
             <GameActionPanel
               currentPlayer={gameState.players.find(p => p.userId === currentUserId) || null}
-              canAct={gameState.activePlayerIndex !== undefined && gameState.players[gameState.activePlayerIndex]?.userId === currentUserId}
-              onFold={() => onAction?.("fold")}
-              onCheck={() => onAction?.("check")}
-              onCall={() => onAction?.("call")}
-              onRaise={(amount) => onAction?.("raise", amount)}
-              onAllIn={() => onAction?.("all-in")}
               onAgentPrompt={onAgentPrompt}
-              currentBet={gameState.currentBet}
             />
           </Card>
         )}
