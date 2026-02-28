@@ -1,0 +1,36 @@
+[project]
+name = "agent-poker-services"
+version = "0.1.0"
+description = "Model orchestration, inference hosting, and memory services for Agent Poker"
+requires-python = ">=3.10"
+dependencies = [
+    "modal",
+    "fastapi",
+    "pydantic>=2.10.0",
+    "openai>=1.60.0",
+    "google-genai>=1.5.0",
+    "httpx>=0.28.0",
+    "tenacity>=9.0.0",
+    "structlog",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "pytest-asyncio",
+    "ruff",
+]
+
+[tool.setuptools.packages.find]
+include = ["services*", "shared*", "tests*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "W"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
