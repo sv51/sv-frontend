@@ -14,26 +14,34 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
-import { Plus, Users, ArrowRight, Trophy, Gamepad2 } from "lucide-react";
+import { Plus, Users, ArrowRight, Trophy, Gamepad2, Loader2 } from "lucide-react";
 import { useEffect } from "react";
+import { toast } from "sonner";
 
 export default function DashboardPage() {
   const router = useRouter();
   const { data: session } = useSession();
   const agents = useUserStore((s) => s.agents);
+  const isLoading = useUserStore((s) => s.isLoading);
   const selectedAgentId = useUserStore((s) => s.selectedAgentId);
   const setSelectedAgentId = useUserStore((s) => s.setSelectedAgentId);
+  const fetchAgents = useUserStore((s) => s.fetchAgents);
+  const deleteAgent = useUserStore((s) => s.deleteAgent);
 
-  // Force first-time users to create an agent
+  // Fetch agents from DB on mount
   useEffect(() => {
-    if (agents.length === 0) {
-      // Small delay to let the page render, then redirect
+    fetchAgents();
+  }, [fetchAgents]);
+
+  // Force first-time users to create an agent (only after loading)
+  useEffect(() => {
+    if (!isLoading && agents.length === 0) {
       const timer = setTimeout(() => {
         router.push("/agent/new");
       }, 100);
       return () => clearTimeout(timer);
     }
-  }, [agents.length, router]);
+  }, [agents.length, isLoading, router]);
 
   return (
     <AuthGuard>
@@ -131,6 +139,15 @@ export default function DashboardPage() {
             selectedId={selectedAgentId}
             onSelect={(agent) => setSelectedAgentId(agent.id)}
             onCreateNew={() => router.push("/agent/new")}
+            onEdit={(agent) => router.push(`/agent/${agent.id}`)}
+            onDelete={async (agent) => {
+              try {
+                await deleteAgent(agent.id);
+                toast.success(`Agent "${agent.name}" deleted`);
+              } catch {
+                toast.error("Failed to delete agent");
+              }
+            }}
           />
         </div>
 

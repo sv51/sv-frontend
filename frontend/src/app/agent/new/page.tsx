@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { AuthGuard } from "@/components/auth/auth-guard";
 import { AgentForm } from "@/components/agent/agent-form";
@@ -9,20 +10,20 @@ import { toast } from "sonner";
 
 export default function NewAgentPage() {
   const router = useRouter();
-  const addAgent = useUserStore((s) => s.addAgent);
+  const createAgent = useUserStore((s) => s.createAgent);
+  const [isLoading, setIsLoading] = useState(false);
 
-  const handleSubmit = (values: AgentConfigFormValues) => {
-    // Create a mock agent (in production, POST to backend)
-    const newAgent = {
-      ...values,
-      id: crypto.randomUUID(),
-      userId: "current-user",
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-    addAgent(newAgent);
-    toast.success(`Agent "${values.name}" created!`);
-    router.push("/dashboard");
+  const handleSubmit = async (values: AgentConfigFormValues) => {
+    setIsLoading(true);
+    try {
+      await createAgent(values);
+      toast.success(`Agent "${values.name}" created!`);
+      router.push("/dashboard");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to create agent");
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -35,7 +36,7 @@ export default function NewAgentPage() {
             decision-making model.
           </p>
         </div>
-        <AgentForm onSubmit={handleSubmit} submitLabel="Create Agent" />
+        <AgentForm onSubmit={handleSubmit} isLoading={isLoading} submitLabel="Create Agent" />
       </div>
     </AuthGuard>
   );

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -24,9 +24,14 @@ import { Users, ArrowRight } from "lucide-react";
 export default function JoinRoomPage() {
   const router = useRouter();
   const agents = useUserStore((s) => s.agents);
+  const fetchAgents = useUserStore((s) => s.fetchAgents);
   const selectedAgentId = useUserStore((s) => s.selectedAgentId);
   const setSelectedAgentId = useUserStore((s) => s.setSelectedAgentId);
   const [isJoining, setIsJoining] = useState(false);
+
+  useEffect(() => {
+    if (agents.length === 0) fetchAgents();
+  }, [agents.length, fetchAgents]);
 
   const form = useForm<RoomCodeFormValues>({
     resolver: zodResolver(roomCodeSchema),
@@ -39,11 +44,23 @@ export default function JoinRoomPage() {
       return;
     }
     setIsJoining(true);
-    // In production, validate room code with backend
-    await new Promise((r) => setTimeout(r, 500));
-    setIsJoining(false);
-    toast.success("Joining room...");
-    router.push(`/room/${values.code}`);
+    try {
+      const res = await fetch(`/api/rooms/${values.code}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ agentId: selectedAgentId }),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error ?? "Failed to join room");
+      }
+      toast.success("Joining room...");
+      router.push(`/room/${values.code}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to join room");
+    } finally {
+      setIsJoining(false);
+    }
   };
 
   return (

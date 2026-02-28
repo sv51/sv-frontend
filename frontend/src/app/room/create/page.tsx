@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { AuthGuard } from "@/components/auth/auth-guard";
 import { AgentPresetPicker } from "@/components/agent/agent-preset-picker";
@@ -13,26 +13,21 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { ROOM_CODE_LENGTH } from "@/lib/constants";
 import { toast } from "sonner";
 import { Copy, ArrowRight, Plus } from "lucide-react";
-
-function generateRoomCode(): string {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no confusable chars
-  let code = "";
-  for (let i = 0; i < ROOM_CODE_LENGTH; i++) {
-    code += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return code;
-}
 
 export default function CreateRoomPage() {
   const router = useRouter();
   const agents = useUserStore((s) => s.agents);
+  const fetchAgents = useUserStore((s) => s.fetchAgents);
   const selectedAgentId = useUserStore((s) => s.selectedAgentId);
   const setSelectedAgentId = useUserStore((s) => s.setSelectedAgentId);
   const [roomCode, setRoomCode] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
+
+  useEffect(() => {
+    if (agents.length === 0) fetchAgents();
+  }, [agents.length, fetchAgents]);
 
   const handleCreate = async () => {
     if (!selectedAgentId) {
@@ -40,13 +35,24 @@ export default function CreateRoomPage() {
       return;
     }
     setIsCreating(true);
-    // In production, POST to backend to create room
-    // For now, generate locally
-    await new Promise((r) => setTimeout(r, 500)); // simulate latency
-    const code = generateRoomCode();
-    setRoomCode(code);
-    setIsCreating(false);
-    toast.success("Room created!");
+    try {
+      const res = await fetch("/api/rooms", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ agentId: selectedAgentId }),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error ?? "Failed to create room");
+      }
+      const room = await res.json();
+      setRoomCode(room.code);
+      toast.success("Room created!");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to create room");
+    } finally {
+      setIsCreating(false);
+    }
   };
 
   const copyCode = () => {
