@@ -1,11 +1,18 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useCallback } from "react";
 import { getSocket, connectSocket, disconnectSocket } from "@/lib/socket";
 import { useGameStore } from "@/stores/game-store";
-import type { GameState, Card, PlayerAction, HandResult } from "@/types";
+import type { GameState, Card, PlayerAction, HandResult, Room } from "@/types";
 
-export function useGameSocket(roomCode: string | null) {
+interface UseGameSocketOptions {
+  roomCode: string | null;
+  userId: string | null;
+  /** Called whenever the lobby room state changes (player joined/left/ready) */
+  onRoomUpdated?: (room: Room) => void;
+}
+
+export function useGameSocket({ roomCode, userId, onRoomUpdated }: UseGameSocketOptions) {
   const socketRef = useRef(getSocket());
   const {
     setGameState,
@@ -21,8 +28,12 @@ export function useGameSocket(roomCode: string | null) {
     resetHand,
   } = useGameStore();
 
+  // Keep callback ref stable
+  const onRoomUpdatedRef = useRef(onRoomUpdated);
+  onRoomUpdatedRef.current = onRoomUpdated;
+
   useEffect(() => {
-    if (!roomCode) return;
+    if (!roomCode || !userId) return;
 
     const socket = connectSocket();
     socketRef.current = socket;
@@ -30,14 +41,22 @@ export function useGameSocket(roomCode: string | null) {
     socket.on("connect", () => {
       console.log("✅ Socket connected");
       setConnected(true);
-      socket.emit("join-room", { roomCode });
+      socket.emit("join-room", { roomCode, userId });
     });
 
     socket.on("disconnect", () => {
       setConnected(false);
     });
 
-    // Full game state snapshot (on join or reconnect)
+    // ── Lobby events ─────────────────────────────────────────────
+
+    socket.on("room-updated", (room: Room) => {
+      onRoomUpdatedRef.current?.(room);
+    });
+
+    // ── Game events ──────────────────────────────────────────────
+
+    // Full game state snapshot (on game start or reconnect)
     socket.on("game-started", (state: GameState) => {
       console.log("🎮 Game started:", state);
       setGameState(state);
@@ -57,13 +76,12 @@ export function useGameSocket(roomCode: string | null) {
     // Player took an action
     socket.on(
       "player-action",
-      (data: { seatIndex: number; action: PlayerAction; amount?: number; pot: number; nextActive: number }) => {
-        console.log("♠️ Player action:", data);
+      (data: { seatIndex: number; action: PlayerAction; amount?: number; pot: number; nextActive: number; playerName?: string }) => {
         playerAction(data.seatIndex, data.action, data.amount);
         setPot(data.pot);
         setActivePlayer(data.nextActive);
         addActionLog({
-          playerName: "", // backend should provide
+          playerName: data.playerName ?? "",
           action: data.action,
           amount: data.amount,
           timestamp: new Date().toISOString(),
@@ -94,10 +112,16 @@ export function useGameSocket(roomCode: string | null) {
       }, 5000);
     });
 
+    // Error from backend
+    socket.on("error", (data: { message: string }) => {
+      console.error("[Socket] Error from server:", data.message);
+    });
+
     return () => {
       socket.emit("leave-room", { roomCode });
       socket.off("connect");
       socket.off("disconnect");
+      socket.off("room-updated");
       socket.off("game-started");
       socket.off("game-state");
       socket.off("cards-dealt");
@@ -105,9 +129,39 @@ export function useGameSocket(roomCode: string | null) {
       socket.off("community-reveal");
       socket.off("showdown");
       socket.off("round-end");
+      socket.off("error");
       disconnectSocket();
     };
-  }, [roomCode, setGameState, setPhase, setCommunityCards, setPot, updatePlayer, setActivePlayer, addActionLog, playerAction, setHandResult, setConnected, resetHand]);
+  }, [roomCode, userId]);
 
-  return socketRef.current;
+  // ── Actions the UI can emit ────────────────────────────────────
+
+  const emitToggleReady = useCallback(() => {
+    if (!roomCode || !userId) return;
+    socketRef.current.emit("toggle-ready", { roomCode, userId });
+  }, [roomCode, userId]);
+
+  const emitStartGame = useCallback(() => {
+    if (!roomCode || !userId) return;
+    socketRef.current.emit("start-game", { roomCode, userId });
+  }, [roomCode, userId]);
+
+  const emitPlayerAction = useCallback(
+    (action: string, amount?: number) => {
+      if (!roomCode) return;
+      socketRef.current.emit("player-action", {
+        roomCode,
+        action,
+        amount,
+      });
+    },
+    [roomCode]
+  );
+
+  return {
+    socket: socketRef.current,
+    emitToggleReady,
+    emitStartGame,
+    emitPlayerAction,
+  };
 }

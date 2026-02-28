@@ -52,5 +52,5 @@ export const BIG_BLIND = 20;
 export const ROOM_CODE_LENGTH = 6;
 
 // ---- API ----
-export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5000";
-export const SOCKET_URL = process.env.NEXT_PUBLIC_WS_URL ?? "http://localhost:5000";
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+export const SOCKET_URL = process.env.NEXT_PUBLIC_WS_URL ?? "http://localhost:8000";

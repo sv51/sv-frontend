@@ -8,7 +8,7 @@ import { Lobby } from "@/components/room/lobby";
 import { PokerTable } from "@/components/poker/poker-table";
 import { useGameStore } from "@/stores/game-store";
 import { useGameSocket } from "@/hooks/use-game-socket";
-import type { RoomPlayer, GameState } from "@/types";
+import type { Room, RoomPlayer } from "@/types";
 import { Loader2 } from "lucide-react";
 
 export default function RoomPage() {
@@ -17,189 +17,80 @@ export default function RoomPage() {
   const { data: session } = useSession();
   const gameState = useGameStore((s) => s.gameState);
   const handResult = useGameStore((s) => s.handResult);
-  const setGameState = useGameStore((s) => s.setGameState);
   const resetHand = useGameStore((s) => s.resetHand);
   const addActionLog = useGameStore((s) => s.addActionLog);
   const playerAction = useGameStore((s) => s.playerAction);
 
-  const [roomStatus, setRoomStatus] = useState<"lobby" | "playing">("lobby");
+  const [roomStatus, setRoomStatus] = useState<"waiting" | "in-progress" | "finished">("waiting");
   const [lobbyPlayers, setLobbyPlayers] = useState<RoomPlayer[]>([]);
   const [isHost, setIsHost] = useState(false);
   const [isReady, setIsReady] = useState(false);
   const [loading, setLoading] = useState(true);
   const [useMockData, setUseMockData] = useState(true); // Use mock data for now
 
-  const currentUserId = session?.user?.id;
+  const currentUserId = (session?.user as { id?: string })?.id ?? "";
 
-  // Set up WebSocket connection (only when not using mock data)
-  const { socket } = useGameSocket(
-    !useMockData && roomCode && roomStatus === "playing" ? roomCode : null
-  );
+  // Handle lobby updates from Socket.IO
+  const handleRoomUpdated = useCallback(
+    (room: Room) => {
+      setRoomStatus(room.status);
 
-  const fetchRoom = useCallback(async () => {
-    try {
-      const res = await fetch(`/api/rooms/${roomCode}`);
-      if (!res.ok) return;
-      const room = await res.json();
-
-      setRoomStatus(room.status === "playing" ? "playing" : "lobby");
-      setIsHost(room.hostId === currentUserId);
-
-      const players: RoomPlayer[] = room.players.map((p: {
-        userId: string;
-        user: { id: string; name: string | null; image: string | null };
-        agentId: string;
-        ready: boolean;
-        seat: number;
-      }) => ({
+      const players: RoomPlayer[] = room.players.map((p) => ({
         userId: p.userId,
-        userName: p.user.name ?? "Player",
-        userImage: p.user.image ?? "",
+        userName: p.userName ?? "Player",
+        userImage: p.userImage ?? "",
         agentId: p.agentId,
-        agentName: "", // Agent name loaded separately if needed
-        isReady: p.ready,
-        isHost: p.userId === room.hostId,
+        agentName: p.agentName ?? "",
+        isReady: p.isReady,
+        isHost: p.isHost,
       }));
 
       setLobbyPlayers(players);
 
-      const me = room.players.find((p: { userId: string }) => p.userId === currentUserId);
-      if (me) setIsReady(me.ready);
-    } finally {
+      const me = room.players.find((p) => p.userId === currentUserId);
+      if (me) setIsReady(me.isReady);
+
+      setIsHost(room.createdBy === currentUserId || room.players.some((p) => p.userId === currentUserId && p.isHost));
       setLoading(false);
-    }
-  }, [roomCode, currentUserId]);
+    },
+    [currentUserId]
+  );
 
-  // Initial fetch on mount
+  // Connect to Socket.IO
+  const { socket, emitToggleReady, emitStartGame, emitPlayerAction } = useGameSocket({
+    roomCode,
+    userId: currentUserId,
+    onRoomUpdated: handleRoomUpdated,
+  });
+
+  // Initial room fetch via API (for first render before socket connects)
   useEffect(() => {
-    fetchRoom();
-  }, [roomCode]); // Only rerun if roomCode changes
+    if (!roomCode || !currentUserId) return;
 
-  // Polling while in lobby
-  useEffect(() => {
-    if (roomStatus !== "lobby") return;
-
-    const interval = setInterval(() => {
-      fetchRoom();
-    }, 3000);
-    return () => clearInterval(interval);
-  }, [roomStatus, fetchRoom]);
-
-  // Set up WebSocket listeners when game starts
-  useEffect(() => {
-    if (!socket || roomStatus !== "playing") return;
-
-    // Listen for initial game state
-    socket.on("game-started", (state) => {
-      console.log("🎮 Game started, state received:", state);
-      setGameState(state);
-    });
-
-    // Listen for game state updates
-    socket.on("game-state", (state) => {
-      console.log("📊 Game state updated:", state);
-      setGameState(state);
-    });
-
-    // Listen for action log updates
-    socket.on("actionLogged", (entry) => {
-      console.log("📝 Action logged:", entry);
-      addActionLog(entry);
-    });
-
-    // Listen for hand results
-    socket.on("hand-result", (result) => {
-      console.log("🏆 Hand result:", result);
-      // Store in game store if needed
-    });
-
-    // Cleanup listeners
-    return () => {
-      socket.off("game-started");
-      socket.off("game-state");
-      socket.off("actionLogged");
-      socket.off("hand-result");
+    const fetchRoom = async () => {
+      try {
+        const res = await fetch(`/api/rooms/${roomCode}`);
+        if (!res.ok) return;
+        const room = await res.json();
+        handleRoomUpdated(room);
+      } catch {
+        // Socket will provide updates
+      }
     };
-  }, [socket, roomStatus, setGameState, addActionLog]);
 
-  const handleStart = async () => {
-    try {
-      console.log("🎮 Starting game...");
-      
-      // Mock game state for frontend testing
-      const mockGameState: GameState = {
-        roomCode: roomCode.toUpperCase(),
-        phase: "pre-flop",
-        handNumber: 1,
-        communityCards: [],
-        pot: 30,
-        currentBet: 20,
-        activePlayerIndex: 0,
-        dealerIndex: 1,
-        players: [
-          {
-            seatIndex: 0,
-            userId: currentUserId || "player-1",
-            agentName: lobbyPlayers[0]?.userName || "You",
-            chips: 970,
-            currentBet: 20,
-            holeCards: [
-              { suit: "hearts", rank: "K", faceUp: true },
-              { suit: "diamonds", rank: "Q", faceUp: true },
-            ],
-            isFolded: false,
-            isAllIn: false,
-            isDealer: false,
-            isSmallBlind: true,
-            isBigBlind: false,
-            isActive: true,
-            lastAction: null,
-            userImage: lobbyPlayers[0]?.userImage || "",
-          },
-          {
-            seatIndex: 1,
-            userId: lobbyPlayers[1]?.userId || "agent-1",
-            agentName: lobbyPlayers[1]?.userName || "AI Opponent",
-            chips: 980,
-            currentBet: 20,
-            holeCards: [
-              { suit: "clubs", rank: "A", faceUp: false },
-              { suit: "spades", rank: "K", faceUp: false },
-            ],
-            isFolded: false,
-            isAllIn: false,
-            isDealer: true,
-            isSmallBlind: false,
-            isBigBlind: true,
-            isActive: false,
-            lastAction: null,
-            userImage: lobbyPlayers[1]?.userImage || "",
-          },
-        ],
-        actionLog: [],
-      };
+    fetchRoom();
+  }, [roomCode, currentUserId, handleRoomUpdated]);
 
-      console.log("📦 Using mock game state:", mockGameState);
+  // When game-started event fires, the gameState in zustand will be set
+  // and we switch from lobby to playing automatically
+  const isPlaying = roomStatus === "in-progress" || !!gameState;
 
-      // Set status to playing - this will activate WebSocket connection
-      setRoomStatus("playing");
-      
-      // Set the game state immediately from the response
-      setGameState(mockGameState);
-    } catch (error) {
-      console.error("Error starting game:", error);
-    }
+  const handleStart = () => {
+    emitStartGame();
   };
 
-  const handleReady = async () => {
-    const action = isReady ? "unready" : "ready";
-    await fetch(`/api/rooms/${roomCode}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action }),
-    });
-    setIsReady(!isReady);
-    await fetchRoom();
+  const handleReady = () => {
+    emitToggleReady();
   };
 
   const handleNextHand = () => {
@@ -208,8 +99,8 @@ export default function RoomPage() {
 
   // Action handlers for poker table
   const handleAction = useCallback((action: string, amount?: number) => {
-    if (!socket || !gameState || !currentUserId) {
-      console.error("Socket not connected, game state missing, or user not authenticated");
+    if (!gameState || !currentUserId) {
+      console.error("Game state missing or user not authenticated");
       return;
     }
 
@@ -220,14 +111,8 @@ export default function RoomPage() {
       return;
     }
 
-    socket.emit("player-action", {
-      roomCode,
-      seatIndex,
-      action,
-      amount,
-      timestamp: new Date().toISOString(),
-    });
-  }, [socket, gameState, roomCode, currentUserId]);
+    emitPlayerAction(action, amount);
+  }, [emitPlayerAction, gameState, currentUserId]);
 
   const handleAgentPrompt = useCallback((prompt: string) => {
     if (!socket || !currentUserId) {
@@ -243,7 +128,7 @@ export default function RoomPage() {
     });
   }, [socket, roomCode, currentUserId]);
 
-  const allReady = lobbyPlayers.filter((p) => !p.isHost).every((p) => p.isReady);
+  const allReady = lobbyPlayers.every((p) => p.isHost || p.isReady);
   const enoughPlayers = lobbyPlayers.length >= 2;
 
   if (loading) {
@@ -258,7 +143,7 @@ export default function RoomPage() {
 
   return (
     <AuthGuard>
-      {roomStatus === "lobby" ? (
+      {!isPlaying || !gameState ? (
         <Lobby
           roomCode={roomCode}
           players={lobbyPlayers}
@@ -268,7 +153,7 @@ export default function RoomPage() {
           onReady={handleReady}
           isReady={isReady}
         />
-      ) : gameState ? (
+      ) : (
         <div className="h-[calc(100vh-4rem)] p-4">
           <PokerTable
             gameState={gameState}
@@ -278,10 +163,6 @@ export default function RoomPage() {
             onAgentPrompt={handleAgentPrompt}
             onNextHand={handleNextHand}
           />
-        </div>
-      ) : (
-        <div className="flex items-center justify-center h-[calc(100vh-4rem)]">
-          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
         </div>
       )}
     </AuthGuard>

@@ -2,32 +2,41 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getAuthUserId, unauthorized, notFound, badRequest } from "@/lib/api-helpers";
 import { STARTING_CHIPS, MAX_PLAYERS } from "@/lib/constants";
+import { backendFetch, syncAgentToBackend } from "@/lib/backend";
 
 interface Params {
   params: Promise<{ code: string }>;
 }
 
-// GET /api/rooms/[code] — get room details
+// GET /api/rooms/[code] — get room details (from Flask backend, source of truth)
 export async function GET(_request: Request, { params }: Params) {
   const userId = await getAuthUserId();
   if (!userId) return unauthorized();
 
   const { code } = await params;
-  const room = await prisma.room.findUnique({
-    where: { code },
-    include: {
-      host: { select: { id: true, name: true, image: true } },
-      players: {
-        include: {
-          user: { select: { id: true, name: true, image: true } },
-        },
-        orderBy: { seat: "asc" },
-      },
-    },
-  });
 
-  if (!room) return notFound("Room not found");
-  return NextResponse.json(room);
+  try {
+    // Try Flask backend first (live room data)
+    const room = await backendFetch<Record<string, unknown>>(`/rooms/${code}`);
+    return NextResponse.json(room);
+  } catch {
+    // Fall back to Prisma (historical data)
+    const room = await prisma.room.findUnique({
+      where: { code },
+      include: {
+        host: { select: { id: true, name: true, image: true } },
+        players: {
+          include: {
+            user: { select: { id: true, name: true, image: true } },
+          },
+          orderBy: { seat: "asc" },
+        },
+      },
+    });
+
+    if (!room) return notFound("Room not found");
+    return NextResponse.json(room);
+  }
 }
 
 // POST /api/rooms/[code]/join — join a room
@@ -46,53 +55,68 @@ export async function POST(request: Request, { params }: Params) {
   });
   if (!agent) return badRequest("Agent not found");
 
-  const room = await prisma.room.findUnique({
-    where: { code },
-    include: { players: true },
+  // Get user info
+  const user = await prisma.user.findUnique({ where: { id: userId } });
+
+  // Sync agent to Flask backend
+  await syncAgentToBackend({
+    id: agent.id,
+    userId: agent.userId,
+    name: agent.name,
+    baseLLM: agent.baseLLM,
+    playStyle: agent.playStyle,
+    riskTolerance: agent.riskTolerance,
+    deception: agent.deception,
+    personalityPrompt: agent.personalityPrompt,
+    opponentModelDepth: agent.opponentModelDepth,
   });
 
-  if (!room) return notFound("Room not found");
-  if (room.status !== "waiting") return badRequest("Room is not accepting players");
-  if (room.players.length >= MAX_PLAYERS) return badRequest("Room is full");
+  // Join room in Flask backend
+  const result = await backendFetch<{ room: Record<string, unknown> }>(`/rooms/${code}/join`, {
+    method: "POST",
+    body: JSON.stringify({
+      agentId: agent.id,
+      userId,
+      userName: user?.name ?? "Player",
+      userImage: user?.image,
+    }),
+  });
 
-  // Already in room?
-  const alreadyJoined = room.players.find((p) => p.userId === userId);
-  if (alreadyJoined) {
-    return NextResponse.json({ message: "Already in room", room });
+  // Also persist join in Prisma (best-effort)
+  try {
+    const prismaRoom = await prisma.room.findUnique({
+      where: { code },
+      include: { players: true },
+    });
+
+    if (prismaRoom) {
+      const alreadyJoined = prismaRoom.players.find((p) => p.userId === userId);
+      if (!alreadyJoined) {
+        const takenSeats = new Set(prismaRoom.players.map((p) => p.seat));
+        let nextSeat = 0;
+        while (takenSeats.has(nextSeat)) nextSeat++;
+
+        await prisma.roomPlayer.create({
+          data: {
+            userId,
+            agentId,
+            roomId: prismaRoom.id,
+            seat: nextSeat,
+            chips: STARTING_CHIPS,
+          },
+        });
+      }
+    }
+  } catch {
+    // Prisma write is best-effort
   }
 
-  // Find next available seat
-  const takenSeats = new Set(room.players.map((p) => p.seat));
-  let nextSeat = 0;
-  while (takenSeats.has(nextSeat)) nextSeat++;
-
-  await prisma.roomPlayer.create({
-    data: {
-      userId,
-      agentId,
-      roomId: room.id,
-      seat: nextSeat,
-      chips: STARTING_CHIPS,
-    },
-  });
-
-  const updatedRoom = await prisma.room.findUnique({
-    where: { code },
-    include: {
-      host: { select: { id: true, name: true, image: true } },
-      players: {
-        include: {
-          user: { select: { id: true, name: true, image: true } },
-        },
-        orderBy: { seat: "asc" },
-      },
-    },
-  });
-
-  return NextResponse.json(updatedRoom);
+  return NextResponse.json(result.room);
 }
 
 // PATCH /api/rooms/[code] — update room (ready status, start game)
+// NOTE: Ready and Start are now handled via Socket.IO events (toggle-ready, start-game).
+// This endpoint is kept for backward compatibility but proxies to the Flask backend.
 export async function PATCH(request: Request, { params }: Params) {
   const userId = await getAuthUserId();
   if (!userId) return unauthorized();
@@ -101,42 +125,34 @@ export async function PATCH(request: Request, { params }: Params) {
   const body = await request.json();
   const { action } = body as { action: "ready" | "unready" | "start" };
 
-  const room = await prisma.room.findUnique({
-    where: { code },
-    include: { players: true },
-  });
-
-  if (!room) return notFound("Room not found");
-
   if (action === "ready" || action === "unready") {
-    await prisma.roomPlayer.updateMany({
-      where: { roomId: room.id, userId },
-      data: { ready: action === "ready" },
-    });
+    try {
+      const result = await backendFetch<{ room: Record<string, unknown> }>(`/rooms/${code}/ready`, {
+        method: "POST",
+        body: JSON.stringify({
+          userId,
+          ready: action === "ready",
+        }),
+      });
+      return NextResponse.json(result.room);
+    } catch (e) {
+      return badRequest((e as Error).message);
+    }
   }
 
   if (action === "start") {
-    if (room.hostId !== userId) return badRequest("Only the host can start the game");
-    if (room.players.length < 2) return badRequest("Need at least 2 players");
-
-    await prisma.room.update({
-      where: { code },
-      data: { status: "playing" },
-    });
+    // Game start is handled via Socket.IO "start-game" event.
+    // This REST endpoint just updates Prisma status for persistence.
+    try {
+      await prisma.room.update({
+        where: { code },
+        data: { status: "playing" },
+      });
+    } catch {
+      // best-effort
+    }
+    return NextResponse.json({ message: "Use socket event 'start-game' to start the game." });
   }
 
-  const updatedRoom = await prisma.room.findUnique({
-    where: { code },
-    include: {
-      host: { select: { id: true, name: true, image: true } },
-      players: {
-        include: {
-          user: { select: { id: true, name: true, image: true } },
-        },
-        orderBy: { seat: "asc" },
-      },
-    },
-  });
-
-  return NextResponse.json(updatedRoom);
+  return badRequest("Invalid action");
 }

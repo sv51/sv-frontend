@@ -10,6 +10,9 @@
 !.yarn/releases
 !.yarn/versions
 
+# venv
+venv/*
+
 # testing
 /coverage
 

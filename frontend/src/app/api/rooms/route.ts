@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getAuthUserId, unauthorized, badRequest } from "@/lib/api-helpers";
 import { ROOM_CODE_LENGTH, MAX_PLAYERS, STARTING_CHIPS } from "@/lib/constants";
+import { backendFetch, syncAgentToBackend } from "@/lib/backend";
 
 function generateRoomCode(): string {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -28,36 +29,55 @@ export async function POST(request: Request) {
   });
   if (!agent) return badRequest("Agent not found");
 
-  // Generate unique room code
-  let code = generateRoomCode();
-  let attempts = 0;
-  while (await prisma.room.findUnique({ where: { code } })) {
-    code = generateRoomCode();
-    attempts++;
-    if (attempts > 10) return badRequest("Could not generate unique room code");
-  }
+  // Get user info for the backend
+  const user = await prisma.user.findUnique({ where: { id: userId } });
 
-  // Create room + host as first player (seat 0)
-  const room = await prisma.room.create({
-    data: {
-      code,
-      hostId: userId,
-      players: {
-        create: {
-          userId,
-          agentId,
-          seat: 0,
-          chips: STARTING_CHIPS,
-          ready: true,
-        },
-      },
-    },
-    include: {
-      players: {
-        include: { user: true },
-      },
-    },
+  // Sync agent to Flask backend's in-memory orchestrator
+  await syncAgentToBackend({
+    id: agent.id,
+    userId: agent.userId,
+    name: agent.name,
+    baseLLM: agent.baseLLM,
+    playStyle: agent.playStyle,
+    riskTolerance: agent.riskTolerance,
+    deception: agent.deception,
+    personalityPrompt: agent.personalityPrompt,
+    opponentModelDepth: agent.opponentModelDepth,
   });
 
-  return NextResponse.json(room, { status: 201 });
+  // Create room in Flask backend (generates the code there)
+  const backendRoom = await backendFetch<{ code: string; room: Record<string, unknown> }>("/rooms", {
+    method: "POST",
+    body: JSON.stringify({
+      agentId: agent.id,
+      userId,
+      userName: user?.name ?? "Host",
+      userImage: user?.image,
+    }),
+  });
+
+  const code = backendRoom.code;
+
+  // Also persist in Prisma for historical tracking
+  try {
+    await prisma.room.create({
+      data: {
+        code,
+        hostId: userId,
+        players: {
+          create: {
+            userId,
+            agentId,
+            seat: 0,
+            chips: STARTING_CHIPS,
+            ready: true,
+          },
+        },
+      },
+    });
+  } catch {
+    // Prisma write is best-effort — backend is the source of truth for live rooms
+  }
+
+  return NextResponse.json({ code, room: backendRoom.room }, { status: 201 });
 }
