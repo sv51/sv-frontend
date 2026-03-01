@@ -16,10 +16,22 @@ All operations are logged extensively for debugging.
 """
 
 import logging
+import os
 import sys
 import time
 import traceback
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
+
+# Use eventlet-native timeout on Render, ThreadPoolExecutor locally
+_USE_EVENTLET = bool(os.environ.get("RENDER"))
+if _USE_EVENTLET:
+    try:
+        import eventlet
+        from eventlet.timeout import Timeout as EventletTimeout
+    except ImportError:
+        _USE_EVENTLET = False
+
+if not _USE_EVENTLET:
+    from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 
 from app.config import SUPPORTED_MODELS, resolve_frontend_model
 from app.engine.state_snapshot import build_game_state_for_orchestrator
@@ -158,7 +170,8 @@ def run_turn_loop(
 
 # ── Timeout wrapper ─────────────────────────────────────────────────────────
 
-_executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="turn-exec")
+if not _USE_EVENTLET:
+    _executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="turn-exec")
 
 
 def _execute_with_timeout(
@@ -172,7 +185,52 @@ def _execute_with_timeout(
     """
     Run _execute_single_turn with a hard timeout.
     If the model doesn't respond in time, returns DEFAULT_TIMEOUT_ACTION (call).
+
+    Uses eventlet.Timeout on Render (green-thread safe) or
+    ThreadPoolExecutor locally (real-thread safe).
     """
+    if _USE_EVENTLET:
+        return _execute_with_eventlet_timeout(
+            timeout_secs, agent_id, player_id, table_id, table, name_map,
+        )
+    else:
+        return _execute_with_thread_timeout(
+            timeout_secs, agent_id, player_id, table_id, table, name_map,
+        )
+
+
+def _execute_with_eventlet_timeout(
+    timeout_secs, agent_id, player_id, table_id, table, name_map,
+) -> dict:
+    """Eventlet-native timeout — safe for green threads."""
+    try:
+        with EventletTimeout(timeout_secs):
+            return _execute_single_turn(
+                agent_id=agent_id,
+                player_id=player_id,
+                table_id=table_id,
+                table=table,
+                name_map=name_map,
+            )
+    except EventletTimeout:
+        logger.warning(
+            "[TURN-TIMEOUT] ⏱ Player=%s timed out after %ds — defaulting to call",
+            player_id[:8], timeout_secs,
+        )
+        sys.stdout.flush()
+        return DEFAULT_TIMEOUT_ACTION.copy()
+    except Exception:
+        logger.exception(
+            "[TURN-TIMEOUT] Exception during turn for player=%s", player_id[:8],
+        )
+        sys.stdout.flush()
+        return DEFAULT_TIMEOUT_ACTION.copy()
+
+
+def _execute_with_thread_timeout(
+    timeout_secs, agent_id, player_id, table_id, table, name_map,
+) -> dict:
+    """ThreadPoolExecutor timeout — for local dev (threading mode)."""
     future = _executor.submit(
         _execute_single_turn,
         agent_id=agent_id,

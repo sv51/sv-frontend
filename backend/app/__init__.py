@@ -68,4 +68,34 @@ def create_app():
             "supermemory": supermemory_status(),
         }
 
+    @app.route("/api/modal-test")
+    def modal_test():
+        """Smoke test: verify Modal auth + connectivity by calling Mistral 7B."""
+        import time as _time
+        try:
+            import modal
+        except ImportError:
+            return {"ok": False, "error": "modal package not installed"}, 500
+        try:
+            t0 = _time.perf_counter()
+            cls = modal.Cls.from_name("agent-poker-inference", "InferL4")
+            result = cls().infer.remote(
+                hf_repo_id="mistralai/Mistral-7B-Instruct-v0.3",
+                messages=[
+                    {"role": "system", "content": "Reply with exactly: PONG"},
+                    {"role": "user", "content": "PING"},
+                ],
+                temperature=0.01,
+                max_tokens=16,
+            )
+            latency = round((_time.perf_counter() - t0) * 1000)
+            return {
+                "ok": True,
+                "latency_ms": latency,
+                "raw_response": result.get("raw_response", ""),
+                "tokens_used": result.get("tokens_used", 0),
+            }
+        except Exception as e:
+            return {"ok": False, "error": f"{type(e).__name__}: {str(e)}"}, 500
+
     return app
