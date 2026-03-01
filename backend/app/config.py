@@ -287,6 +287,9 @@ HISTORY_LEVELS = {
     3: {"label": "Full", "description": "Comprehensive history including all opponent profiles and board analysis"},
 }
 
+# Credit costs per history level (must match frontend HISTORY_COSTS)
+HISTORY_COSTS: dict[int, int] = {0: 0, 1: 25, 2: 75, 3: 150}
+
 
 # ── Game constants matching frontend ────────────────────────────────────────
 MAX_PLAYERS = 5
