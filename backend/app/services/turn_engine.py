@@ -16,8 +16,10 @@ All operations are logged extensively for debugging.
 """
 
 import logging
+import sys
 import time
 import traceback
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 
 from app.config import SUPPORTED_MODELS, resolve_frontend_model
 from app.engine.state_snapshot import build_game_state_for_orchestrator
@@ -39,6 +41,11 @@ from app.services import file_logger
 from app.services import logging_service
 
 logger = logging.getLogger(__name__)
+
+# ── Timeout configuration ───────────────────────────────────────────────────
+FIRST_TURN_TIMEOUT_SECS = 90   # 1.5 minutes for the first turn (cold-start)
+TURN_TIMEOUT_SECS = 30         # 30 seconds for subsequent turns
+DEFAULT_TIMEOUT_ACTION = {"type": "call"}  # fallback when timeout fires
 
 
 def run_turn_loop(
@@ -88,11 +95,15 @@ def run_turn_loop(
         seat_index = _find_seat_index(hand, player_id)
         turn_count += 1
 
+        # First turn gets extra time for Modal cold-start, rest get 30s
+        timeout = FIRST_TURN_TIMEOUT_SECS if turn_count == 1 else TURN_TIMEOUT_SECS
+
         logger.info(
-            "[TURN-LOOP] ── Turn %d: player=%s agent=%s seat=%d phase=%s",
+            "[TURN-LOOP] ── Turn %d: player=%s agent=%s seat=%d phase=%s timeout=%ds",
             turn_count, player_id[:8], agent_id[:8] if agent_id else "?",
-            seat_index, hand.phase.value,
+            seat_index, hand.phase.value, timeout,
         )
+        sys.stdout.flush()
 
         # Small delay so the UI can show progression
         socketio_ref.sleep(1.0)
@@ -100,9 +111,10 @@ def run_turn_loop(
         # Emit thinking indicator
         _emit_thinking(socketio_ref, room_code, seat_index, player_id)
 
-        # Execute the turn
+        # Execute the turn WITH TIMEOUT
         try:
-            action = _execute_single_turn(
+            action = _execute_with_timeout(
+                timeout_secs=timeout,
                 agent_id=agent_id,
                 player_id=player_id,
                 table_id=table_id,
@@ -111,7 +123,7 @@ def run_turn_loop(
             )
         except Exception:
             logger.exception("[TURN-LOOP] Error executing turn for player=%s", player_id[:8])
-            action = {"type": "fold"}
+            action = DEFAULT_TIMEOUT_ACTION.copy()
 
         logger.info("[TURN-LOOP]   → Action: %s", action)
 
@@ -141,6 +153,52 @@ def run_turn_loop(
         logger.error("[TURN-LOOP] ⚠ Hit MAX_TURNS (%d) for room=%s", MAX_TURNS, room_code)
 
     logger.info("[TURN-LOOP] ◼ Loop complete for room=%s, turns=%d", room_code, turn_count)
+    sys.stdout.flush()
+
+
+# ── Timeout wrapper ─────────────────────────────────────────────────────────
+
+_executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="turn-exec")
+
+
+def _execute_with_timeout(
+    timeout_secs: int,
+    agent_id: str | None,
+    player_id: str,
+    table_id: str,
+    table,
+    name_map: dict[str, str],
+) -> dict:
+    """
+    Run _execute_single_turn with a hard timeout.
+    If the model doesn't respond in time, returns DEFAULT_TIMEOUT_ACTION (call).
+    """
+    future = _executor.submit(
+        _execute_single_turn,
+        agent_id=agent_id,
+        player_id=player_id,
+        table_id=table_id,
+        table=table,
+        name_map=name_map,
+    )
+
+    try:
+        result = future.result(timeout=timeout_secs)
+        return result
+    except FuturesTimeoutError:
+        logger.warning(
+            "[TURN-TIMEOUT] ⏱ Player=%s timed out after %ds — defaulting to call",
+            player_id[:8], timeout_secs,
+        )
+        sys.stdout.flush()
+        future.cancel()
+        return DEFAULT_TIMEOUT_ACTION.copy()
+    except Exception:
+        logger.exception(
+            "[TURN-TIMEOUT] Exception during turn for player=%s", player_id[:8],
+        )
+        sys.stdout.flush()
+        return DEFAULT_TIMEOUT_ACTION.copy()
 
 
 # ── Single turn execution ───────────────────────────────────────────────────
@@ -179,6 +237,7 @@ def _execute_single_turn(
         player_id[:8], agent.name, agent.resolved_model,
         game_state.get("round"), game_state.get("pot"), game_state.get("player_stack"),
     )
+    sys.stdout.flush()
 
     # Step 1: Assemble prompt with memory
     assembled = orchestrator.assemble_prompt(agent)
@@ -224,6 +283,7 @@ def _execute_single_turn(
     model_meta = SUPPORTED_MODELS.get(resolved, {})
 
     logger.info("[TURN] Calling inference: model=%s type=%s", resolved, model_meta.get("type", "unknown"))
+    sys.stdout.flush()
 
     t0 = time.perf_counter()
     try:
@@ -262,6 +322,9 @@ def _execute_single_turn(
         "[TURN] Inference result: latency=%.0fms stub=%s raw=%s",
         inference_ms, result.get("stub"), raw_response[:200],
     )
+    if result.get("error"):
+        logger.warning("[TURN] Inference error: %s", result.get("error"))
+    sys.stdout.flush()
 
     # File log: prompt details
     file_logger.log_prompt(
@@ -293,6 +356,7 @@ def _execute_single_turn(
         "[TURN] Parsed action: %s amount=%s parse_ok=%s",
         parsed.get("action"), parsed.get("amount"), parsed.get("parse_ok"),
     )
+    sys.stdout.flush()
 
     # Handle table talk
     raw_talk = parsed.pop("table_talk", None)

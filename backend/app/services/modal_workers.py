@@ -11,18 +11,23 @@ Each worker serves a specific model and can handle multiple agent requests.
 Workers are kept warm for the duration of a match to minimize cold-start latency.
 """
 
+import logging
 import os
+import sys
 import time
 import uuid
 from datetime import datetime, timezone
 from enum import Enum
 
+logger = logging.getLogger(__name__)
+
 _MODAL_AVAILABLE = False
 try:
     import modal
     _MODAL_AVAILABLE = True
-except ImportError:
-    pass
+    logger.info("[MODAL] modal package imported successfully, version=%s", getattr(modal, '__version__', '?'))
+except ImportError as e:
+    logger.warning("[MODAL] modal package NOT available: %s", e)
 
 FALLBACK_ACTION = '{"action": "call", "amount": null, "reasoning": "Inference unavailable, defaulting to call."}'
 
@@ -110,8 +115,8 @@ def call_inference(worker: ModelWorker, messages: list[dict], temperature: float
     """
     Send an inference request to Modal.
 
-    Calls the deployed `run_inference` function which loads the model
-    via vLLM on a GPU container and returns the raw response.
+    Calls the deployed GPU-tier class (InferL4, InferA100, etc.) which
+    loads the model via vLLM on a GPU container and returns the raw response.
 
     Falls back to a safe default action if Modal is unavailable or errors.
 
@@ -121,9 +126,34 @@ def call_inference(worker: ModelWorker, messages: list[dict], temperature: float
     worker.requests_served += 1
     worker.last_request_at = datetime.now(timezone.utc).isoformat()
 
+    logger.info(
+        "[MODAL] ── call_inference START ──────────────────────────────────────"
+    )
+    logger.info(
+        "[MODAL]   worker_id=%s  model=%s  hf_repo=%s  gpu=%s",
+        worker.id[:8], worker.model_key, worker.hf_repo_id, worker.gpu,
+    )
+    logger.info(
+        "[MODAL]   temperature=%.2f  max_tokens=%d  num_messages=%d",
+        temperature, max_tokens, len(messages),
+    )
+    # Log the actual messages being sent (truncate long content)
+    for i, msg in enumerate(messages):
+        content_preview = str(msg.get('content', ''))[:300]
+        logger.info(
+            "[MODAL]   message[%d] role=%s content=%.300s...",
+            i, msg.get('role', '?'), content_preview,
+        )
+    logger.info("[MODAL]   modal_available=%s", _MODAL_AVAILABLE)
+    sys.stdout.flush()
+
     if not _MODAL_AVAILABLE:
         worker.status = WorkerStatus.WARM
         worker.error_message = "modal package not installed"
+        logger.error(
+            "[MODAL]   SKIPPED — modal package not installed. Returning fallback."
+        )
+        sys.stdout.flush()
         return {
             "raw_response": FALLBACK_ACTION,
             "latency_ms": 0,
@@ -136,7 +166,16 @@ def call_inference(worker: ModelWorker, messages: list[dict], temperature: float
         t0 = time.perf_counter()
 
         cls_name = GPU_TO_CLS.get(worker.gpu, "InferL4")
+        logger.info(
+            "[MODAL]   Resolving Modal class: app='agent-poker-inference' cls='%s'",
+            cls_name,
+        )
+        sys.stdout.flush()
+
         cls = modal.Cls.from_name("agent-poker-inference", cls_name)
+        logger.info("[MODAL]   Modal class resolved. Calling .infer.remote()...")
+        sys.stdout.flush()
+
         result = cls().infer.remote(
             hf_repo_id=worker.hf_repo_id,
             messages=messages,
@@ -148,8 +187,21 @@ def call_inference(worker: ModelWorker, messages: list[dict], temperature: float
         worker.status = WorkerStatus.WARM
         worker.error_message = None
 
+        raw_resp = result.get("raw_response", FALLBACK_ACTION)
+        logger.info("[MODAL]   ✓ SUCCESS in %.0fms", latency_ms)
+        logger.info(
+            "[MODAL]   raw_response=%.500s",
+            raw_resp,
+        )
+        logger.info(
+            "[MODAL]   tokens_used=%s  prompt_tokens=%s  finish_reason=%s",
+            result.get("tokens_used"), result.get("prompt_tokens"),
+            result.get("finish_reason"),
+        )
+        sys.stdout.flush()
+
         return {
-            "raw_response": result.get("raw_response", FALLBACK_ACTION),
+            "raw_response": raw_resp,
             "latency_ms": round(latency_ms, 1),
             "tokens_used": result.get("tokens_used", 0),
             "prompt_tokens": result.get("prompt_tokens", 0),
@@ -158,8 +210,15 @@ def call_inference(worker: ModelWorker, messages: list[dict], temperature: float
         }
 
     except Exception as e:
+        latency_ms = (time.perf_counter() - t0) * 1000 if 't0' in dir() else 0
         worker.status = WorkerStatus.ERROR
-        worker.error_message = f"{type(e).__name__}: {str(e)[:200]}"
+        worker.error_message = f"{type(e).__name__}: {str(e)[:500]}"
+
+        logger.error("[MODAL]   ✗ FAILED after %.0fms", latency_ms)
+        logger.error("[MODAL]   error_type=%s", type(e).__name__)
+        logger.error("[MODAL]   error_message=%s", str(e)[:1000])
+        logger.error("[MODAL]   Returning fallback action.", exc_info=True)
+        sys.stdout.flush()
 
         return {
             "raw_response": FALLBACK_ACTION,

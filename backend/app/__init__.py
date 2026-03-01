@@ -4,13 +4,22 @@ from flask_socketio import SocketIO
 
 import logging
 import os
+import sys
 
-# Configure logging early so all modules pick it up
+# Configure logging early so all modules pick it up.
+# force=True ensures it overrides any prior config (e.g. gunicorn/eventlet).
+# Stream to stdout so Render captures logs.
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
     datefmt="%H:%M:%S",
+    stream=sys.stdout,
+    force=True,
 )
+# Also ensure the root logger flushes immediately
+for handler in logging.root.handlers:
+    if hasattr(handler, 'stream'):
+        handler.stream = sys.stdout
 
 socketio = SocketIO()
 
