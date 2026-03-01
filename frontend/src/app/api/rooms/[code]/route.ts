@@ -68,7 +68,7 @@ export async function POST(request: Request, { params }: Params) {
     riskTolerance: agent.riskTolerance,
     deception: agent.deception,
     personalityPrompt: agent.personalityPrompt,
-    opponentModelDepth: agent.opponentModelDepth,
+    previousGamesHistory: agent.previousGamesHistory,
   });
 
   // Join room in Flask backend

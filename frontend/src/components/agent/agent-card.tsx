@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Bot, Flame, Sparkles, Eye, Brain, Pencil, Trash2 } from "lucide-react";
+import { Bot, Flame, Sparkles, Brain, Pencil, Trash2 } from "lucide-react";
 
 interface AgentCardProps {
   agent: AgentConfig;
@@ -105,10 +105,10 @@ export function AgentCard({
               </div>
             </div>
             <div className="flex items-center gap-1.5">
-              <Eye className="h-3.5 w-3.5 text-blue-500" />
+              <img src="/image.png" alt="History" className="h-3.5 w-3.5 rounded-sm object-contain" />
               <div>
-                <div className="text-muted-foreground text-xs">Depth</div>
-                <div className="font-medium">Lv.{agent.opponentModelDepth}</div>
+                <div className="text-muted-foreground text-xs">History</div>
+                <div className="font-medium">{agent.previousGamesHistory === 0 ? "Off" : `Lv.${agent.previousGamesHistory}`}</div>
               </div>
             </div>
           </div>

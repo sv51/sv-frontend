@@ -21,7 +21,7 @@ export interface AgentConfig {
   personalityPrompt: string;
   baseLLM: LLMModel;
   playStyle: PlayStyle;
-  opponentModelDepth: number; // 1–5
+  previousGamesHistory: number; // 0–3
   createdAt: string;
   updatedAt: string;
 }

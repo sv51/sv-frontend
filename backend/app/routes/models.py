@@ -9,6 +9,11 @@ from app.config import (
     PLAY_STYLES,
     FRONTEND_MODELS,
     FRONTEND_MODEL_MAP,
+<<<<<<< Updated upstream
+=======
+    HISTORY_COSTS,
+    DEFAULT_MODEL,
+>>>>>>> Stashed changes
     get_enabled_models,
     get_all_models_by_type,
 )
@@ -76,22 +81,22 @@ def get_frontend_models():
 
 @models_bp.route("/models/selectable", methods=["GET"])
 def get_selectable_models():
-    """Return the selectable models with their credit costs and depth costs.
+    """Return the selectable models with their credit costs and history costs.
 
     This is the single source of truth for the frontend agent form.
     Response:
         {
             models: [{ value, label, description, cost }],
-            depthCosts: { "1": 0, "2": 25, ... },
+            historyCosts: { "0": 0, "1": 25, ... },
             defaultModel: "mistral-7b-instruct",
-            defaultDepth: 1
+            defaultHistory: 0
         }
     """
     return jsonify({
         "models": FRONTEND_MODELS,
-        "depthCosts": {str(k): v for k, v in DEPTH_COSTS.items()},
+        "historyCosts": {str(k): v for k, v in HISTORY_COSTS.items()},
         "defaultModel": DEFAULT_MODEL,
-        "defaultDepth": 1,
+        "defaultHistory": 0,
     })
 
 

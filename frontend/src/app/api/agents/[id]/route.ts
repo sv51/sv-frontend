@@ -38,8 +38,8 @@ export async function PUT(request: Request, { params }: Params) {
   }
 
   // Calculate cost difference (refund old, charge new)
-  const oldCost = calcAgentCost(existing.baseLLM, existing.opponentModelDepth);
-  const newCost = calcAgentCost(parsed.data.baseLLM, parsed.data.opponentModelDepth);
+  const oldCost = calcAgentCost(existing.baseLLM, existing.previousGamesHistory);
+  const newCost = calcAgentCost(parsed.data.baseLLM, parsed.data.previousGamesHistory);
   const diff = newCost - oldCost; // positive = need to pay more, negative = refund
 
   if (diff > 0) {
@@ -71,7 +71,7 @@ export async function PUT(request: Request, { params }: Params) {
         deception: parsed.data.deception,
         personalityPrompt: parsed.data.personalityPrompt,
         baseLLM: parsed.data.baseLLM,
-        opponentModelDepth: parsed.data.opponentModelDepth,
+        previousGamesHistory: parsed.data.previousGamesHistory,
       },
     });
   });
@@ -89,7 +89,7 @@ export async function DELETE(_request: Request, { params }: Params) {
   if (!existing) return notFound("Agent not found");
 
   // Refund the agent's credit cost
-  const refund = calcAgentCost(existing.baseLLM, existing.opponentModelDepth);
+  const refund = calcAgentCost(existing.baseLLM, existing.previousGamesHistory);
 
   await prisma.$transaction(async (tx) => {
     if (refund > 0) {

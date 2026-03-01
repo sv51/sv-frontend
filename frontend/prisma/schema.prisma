@@ -36,9 +36,9 @@ model Agent {
   riskTolerance      Int
   deception          Int
   personalityPrompt  String   @default("")
-  baseLLM            String
-  opponentModelDepth Int      @default(3)
-  createdAt          DateTime @default(now())
+  baseLLM               String
+  previousGamesHistory  Int      @default(0)
+  createdAt             DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
   userId String
