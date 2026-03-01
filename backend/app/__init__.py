@@ -2,7 +2,15 @@ from flask import Flask
 from flask_cors import CORS
 from flask_socketio import SocketIO
 
+import logging
 import os
+
+# Configure logging early so all modules pick it up
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    datefmt="%H:%M:%S",
+)
 
 socketio = SocketIO()
 

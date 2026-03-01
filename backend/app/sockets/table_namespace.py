@@ -33,6 +33,7 @@ Frontend event contract (from use-game-socket.ts):
 """
 
 import asyncio
+import logging
 from flask import request as flask_request
 
 from app.engine.frontend_adapter import (
@@ -43,6 +44,8 @@ from app.engine.frontend_adapter import (
     phase_to_frontend,
     action_to_frontend,
 )
+
+logger = logging.getLogger(__name__)
 
 _table_store = None
 _room_tables: dict[str, str] = {}   # roomCode → table_id
@@ -80,6 +83,8 @@ def register_socket_events(socketio, table_manager):
         room_code = data.get("roomCode", "")
         user_id = data.get("userId", "")
         sid = flask_request.sid
+
+        logger.info("[JOIN-ROOM] room=%s user=%s sid=%s", room_code, user_id[:8] if user_id else "?", sid)
 
         join_room(room_code)
 
@@ -205,6 +210,7 @@ def register_socket_events(socketio, table_manager):
         # Store initial credit balance for each player to calculate deltas later
         initial_credits = {}
         name_map = {}
+        agent_map = {}   # user_id → agent_id (orchestrator key)
         for rp in room.players:
             # Get starting stack for this player from playerCredits, fallback to STARTING_CHIPS
             starting_stack = int(player_credits.get(rp.user_id, STARTING_CHIPS))
@@ -221,9 +227,15 @@ def register_socket_events(socketio, table_manager):
                         p.stack = starting_stack
                         break
             name_map[rp.user_id] = rp.agent_name
+            agent_map[rp.user_id] = rp.agent_id
         
         # Store initial credits mapping in table for credit delta calculation
         table._initial_credits = initial_credits
+
+        logger.info(
+            "[START-GAME] room=%s players=%d name_map=%s agent_map=%s",
+            room_code, len(room.players), name_map, agent_map,
+        )
 
         # Bind room to table
         bind_room_to_table(room_code, table.id, name_map)
@@ -236,8 +248,27 @@ def register_socket_events(socketio, table_manager):
             emit("error", {"message": result})
             return
 
+        logger.info(
+            "[START-GAME] Hand started: hand_id=%s current_player=%s phase=%s",
+            table.current_hand.hand_id if table.current_hand else "?",
+            table.current_hand.current_player.player_id[:8] if table.current_hand and table.current_hand.current_player else "?",
+            table.current_hand.phase.value if table.current_hand else "?",
+        )
+
         # Broadcast game-started to all in the room
         emit_game_started(socketio, room_code, table, name_map)
+
+        # Start the agent turn loop in a background task
+        from app.services.turn_engine import run_turn_loop
+        socketio.start_background_task(
+            run_turn_loop,
+            socketio_ref=socketio,
+            room_code=room_code,
+            table_id=table.id,
+            table=table,
+            agent_map=agent_map,
+            name_map=name_map,
+        )
 
     # ── join_table (legacy — used by orchestrator / REST callers) ───────────
 
