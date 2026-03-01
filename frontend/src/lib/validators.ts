@@ -19,10 +19,10 @@ export const agentConfigSchema = z.object({
     .max(500, "Personality prompt must be under 500 characters"),
   baseLLM: z.string().min(1, "Please select a model"),
   playStyle: z.enum(["tight-aggressive", "loose-aggressive", "tight-passive", "loose-passive"]),
-  opponentModelDepth: z
+  previousGamesHistory: z
     .number()
-    .min(1)
-    .max(5),
+    .min(0)
+    .max(3),
 });
 
 export type AgentConfigFormValues = z.infer<typeof agentConfigSchema>;

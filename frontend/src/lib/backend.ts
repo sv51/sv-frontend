@@ -41,7 +41,7 @@ export async function syncAgentToBackend(agent: {
   riskTolerance: number;
   deception: number;
   personalityPrompt: string;
-  opponentModelDepth: number;
+  previousGamesHistory: number;
 }): Promise<void> {
   try {
     // Try to get existing agent
@@ -56,7 +56,7 @@ export async function syncAgentToBackend(agent: {
         riskTolerance: agent.riskTolerance,
         deception: agent.deception,
         personalityPrompt: agent.personalityPrompt,
-        opponentModelDepth: agent.opponentModelDepth,
+        previousGamesHistory: agent.previousGamesHistory,
         userId: agent.userId,
       }),
     });
@@ -72,7 +72,7 @@ export async function syncAgentToBackend(agent: {
         riskTolerance: agent.riskTolerance,
         deception: agent.deception,
         personalityPrompt: agent.personalityPrompt,
-        opponentModelDepth: agent.opponentModelDepth,
+        previousGamesHistory: agent.previousGamesHistory,
         userId: agent.userId,
       }),
     });

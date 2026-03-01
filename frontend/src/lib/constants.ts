@@ -40,7 +40,7 @@ export const DEFAULT_AGENT_VALUES = {
   personalityPrompt: "",
   baseLLM: "mistral-7b-instruct" as LLMModel,
   playStyle: "tight-aggressive" as PlayStyle,
-  opponentModelDepth: 1,
+  previousGamesHistory: 0,
 };
 
 // ---- Credit Costs ----
@@ -53,21 +53,20 @@ export const MODEL_COSTS: Record<string, number> = {
   "qwen3.5-27b":           200,
 };
 
-/** Cost per opponent-model-depth level (1–5). Level 1 is free. */
-export const DEPTH_COSTS: Record<number, number> = {
-  1: 0,
-  2: 25,
-  3: 50,
-  4: 100,
-  5: 200,
+/** Cost per previous-games-history level (0–3). Level 0 is disabled/free. */
+export const HISTORY_COSTS: Record<number, number> = {
+  0: 0,
+  1: 25,
+  2: 75,
+  3: 150,
 };
 
 /** Starting credits for new users */
 export const STARTING_CREDITS = 1000;
 
 /** Calculate total credit cost for an agent configuration */
-export function calcAgentCost(baseLLM: string, opponentModelDepth: number): number {
-  return (MODEL_COSTS[baseLLM] ?? 0) + (DEPTH_COSTS[opponentModelDepth] ?? 0);
+export function calcAgentCost(baseLLM: string, previousGamesHistory: number): number {
+  return (MODEL_COSTS[baseLLM] ?? 0) + (HISTORY_COSTS[previousGamesHistory] ?? 0);
 }
 
 // ---- Game Constants ----

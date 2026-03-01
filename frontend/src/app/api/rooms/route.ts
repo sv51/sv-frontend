@@ -42,7 +42,7 @@ export async function POST(request: Request) {
     riskTolerance: agent.riskTolerance,
     deception: agent.deception,
     personalityPrompt: agent.personalityPrompt,
-    opponentModelDepth: agent.opponentModelDepth,
+    previousGamesHistory: agent.previousGamesHistory,
   });
 
   // Create room in Flask backend (generates the code there)

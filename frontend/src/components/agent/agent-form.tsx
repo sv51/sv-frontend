@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { agentConfigSchema, type AgentConfigFormValues } from "@/lib/validators";
-import { DEFAULT_AGENT_VALUES, LLM_MODELS, PLAY_STYLES, DEPTH_COSTS } from "@/lib/constants";
+import { DEFAULT_AGENT_VALUES, LLM_MODELS, PLAY_STYLES, HISTORY_COSTS } from "@/lib/constants";
 import { API_URL } from "@/lib/constants";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,7 +36,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Bot, Brain, Flame, Eye, Sparkles, Coins } from "lucide-react";
+import { Bot, Brain, Flame, Sparkles, Coins } from "lucide-react";
 
 interface AgentFormProps {
   defaultValues?: Partial<AgentConfigFormValues>;
@@ -55,7 +55,7 @@ export function AgentForm({
 }: AgentFormProps) {
   // Fetch selectable models from backend (falls back to hardcoded constants)
   const [models, setModels] = useState(LLM_MODELS);
-  const [depthCosts, setDepthCosts] = useState<Record<number, number>>(DEPTH_COSTS);
+  const [historyCosts, setHistoryCosts] = useState<Record<number, number>>(HISTORY_COSTS);
 
   useEffect(() => {
     fetch(`${API_URL}/api/models/selectable`)
@@ -64,12 +64,12 @@ export function AgentForm({
         if (data?.models?.length) {
           setModels(data.models);
         }
-        if (data?.depthCosts) {
+        if (data?.historyCosts) {
           const parsed: Record<number, number> = {};
-          for (const [k, v] of Object.entries(data.depthCosts)) {
+          for (const [k, v] of Object.entries(data.historyCosts)) {
             parsed[Number(k)] = v as number;
           }
-          setDepthCosts(parsed);
+          setHistoryCosts(parsed);
         }
       })
       .catch(() => {
@@ -89,14 +89,14 @@ export function AgentForm({
   });
 
   const watchedModel = form.watch("baseLLM");
-  const watchedDepth = form.watch("opponentModelDepth");
-  const calcCost = (model: string, depth: number) =>
-    (modelCosts[model] ?? 0) + (depthCosts[depth] ?? 0);
-  const totalCost = calcCost(watchedModel, watchedDepth);
+  const watchedHistory = form.watch("previousGamesHistory");
+  const calcCost = (model: string, history: number) =>
+    (modelCosts[model] ?? 0) + (historyCosts[history] ?? 0);
+  const totalCost = calcCost(watchedModel, watchedHistory);
 
   // For edits: cost difference from original config
   const originalCost = defaultValues
-    ? calcCost(defaultValues.baseLLM ?? DEFAULT_AGENT_VALUES.baseLLM, defaultValues.opponentModelDepth ?? DEFAULT_AGENT_VALUES.opponentModelDepth)
+    ? calcCost(defaultValues.baseLLM ?? DEFAULT_AGENT_VALUES.baseLLM, defaultValues.previousGamesHistory ?? DEFAULT_AGENT_VALUES.previousGamesHistory)
     : 0;
   const costDiff = defaultValues ? totalCost - originalCost : totalCost;
   const canAfford = userCredits == null || userCredits >= costDiff;
@@ -277,41 +277,76 @@ export function AgentForm({
               )}
             />
 
-            {/* Opponent Model Depth */}
+            {/* Previous Games History — toggle + slider */}
             <FormField
               control={form.control}
-              name="opponentModelDepth"
-              render={({ field }) => (
-                <FormItem>
-                  <div className="flex items-center justify-between">
-                    <FormLabel className="flex items-center gap-2">
-                      <Eye className="h-4 w-4 text-blue-500" />
-                      Opponent Modeling Depth
-                    </FormLabel>
-                    <span className="text-sm font-mono text-muted-foreground">
-                      Level {field.value}
-                    </span>
-                  </div>
-                  <FormControl>
-                    <Slider
-                      value={[field.value]}
-                      onValueChange={(v) => field.onChange(v[0])}
-                      min={1}
-                      max={5}
-                      step={1}
-                      className="py-2"
-                    />
-                  </FormControl>
-                  <FormDescription>
-                    How deeply the agent analyzes opponents&apos; moves. Higher = more
-                    compute, better reads.
-                    <span className="ml-1 text-yellow-600 dark:text-yellow-400 font-medium">
-                      ({depthCosts[field.value] === 0 ? "Free" : `${depthCosts[field.value]} credits`})
-                    </span>
-                  </FormDescription>
-                  <FormMessage />
-                </FormItem>
-              )}
+              name="previousGamesHistory"
+              render={({ field }) => {
+                const isEnabled = field.value > 0;
+                const LEVEL_DESCRIPTIONS: Record<number, string> = {
+                  0: "Disabled — no game history retrieval",
+                  1: "Minimal — 1 query, 2 results, brief context",
+                  2: "Moderate — 2 queries, 4 results",
+                  3: "Full — all queries (opponents, self-learnings, board), 10+ results",
+                };
+                return (
+                  <FormItem>
+                    <div className="flex items-center justify-between">
+                      <FormLabel className="flex items-center gap-2">
+                        <img
+                          src="/image.png"
+                          alt="Supermemory"
+                          className="h-4 w-4 rounded-sm object-contain"
+                        />
+                        Previous Games History
+                      </FormLabel>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={isEnabled}
+                        onClick={() => field.onChange(isEnabled ? 0 : 1)}
+                        className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+                          isEnabled ? "bg-primary" : "bg-muted"
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                            isEnabled ? "translate-x-6" : "translate-x-1"
+                          }`}
+                        />
+                      </button>
+                    </div>
+                    {isEnabled && (
+                      <div className="space-y-2 pt-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-sm text-muted-foreground">
+                            Level {field.value}
+                          </span>
+                          <span className="text-sm font-mono text-muted-foreground">
+                            <span className="text-yellow-600 dark:text-yellow-400 font-medium">
+                              {historyCosts[field.value] === 0 ? "Free" : `${historyCosts[field.value]} credits`}
+                            </span>
+                          </span>
+                        </div>
+                        <FormControl>
+                          <Slider
+                            value={[field.value]}
+                            onValueChange={(v) => field.onChange(v[0])}
+                            min={1}
+                            max={3}
+                            step={1}
+                            className="py-2"
+                          />
+                        </FormControl>
+                      </div>
+                    )}
+                    <FormDescription>
+                      {LEVEL_DESCRIPTIONS[field.value]}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                );
+              }}
             />
           </CardContent>
         </Card>

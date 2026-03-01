@@ -29,7 +29,7 @@ export async function POST(request: Request) {
   }
 
   // Calculate credit cost
-  const cost = calcAgentCost(parsed.data.baseLLM, parsed.data.opponentModelDepth);
+  const cost = calcAgentCost(parsed.data.baseLLM, parsed.data.previousGamesHistory);
 
   // Check balance
   const user = await prisma.user.findUnique({
@@ -57,7 +57,7 @@ export async function POST(request: Request) {
         deception: parsed.data.deception,
         personalityPrompt: parsed.data.personalityPrompt,
         baseLLM: parsed.data.baseLLM,
-        opponentModelDepth: parsed.data.opponentModelDepth,
+        previousGamesHistory: parsed.data.previousGamesHistory,
       },
     });
   });
