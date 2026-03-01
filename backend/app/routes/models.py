@@ -9,11 +9,6 @@ from app.config import (
     PLAY_STYLES,
     FRONTEND_MODELS,
     FRONTEND_MODEL_MAP,
-<<<<<<< Updated upstream
-=======
-    HISTORY_COSTS,
-    DEFAULT_MODEL,
->>>>>>> Stashed changes
     get_enabled_models,
     get_all_models_by_type,
 )

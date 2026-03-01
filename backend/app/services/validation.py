@@ -70,22 +70,13 @@ def validate_agent_config(data: dict) -> list[str]:
             valid = ", ".join(PLAY_STYLES.keys())
             errors.append(f"Unknown playStyle '{play_style}'. Available: {valid}")
 
-<<<<<<< Updated upstream
     # ── previousGamesHistory ────────────────────────────────────────────────
-=======
-    # ── previousGamesHistory ──────────────────────────────────────────────
->>>>>>> Stashed changes
     history = data.get("previousGamesHistory")
     if history is not None:
         if not isinstance(history, (int, float)):
             errors.append("'previousGamesHistory' must be a number.")
-<<<<<<< Updated upstream
         elif int(history) not in HISTORY_LEVELS:
             valid = ", ".join(str(k) for k in sorted(HISTORY_LEVELS))
             errors.append(f"'previousGamesHistory' must be one of: {valid}")
-=======
-        elif not 0 <= history <= 3:
-            errors.append("'previousGamesHistory' must be between 0 and 3.")
->>>>>>> Stashed changes
 
     return errors
