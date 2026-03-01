@@ -29,7 +29,7 @@ AGENT1=$(curl -s -X POST "$BASE/agents" \
     "riskTolerance": 60,
     "deception": 30,
     "playStyle": "tight-aggressive",
-    "opponentModelDepth": 2,
+    "previousGamesHistory": 2,
     "temperature": 0.7,
     "personalityPrompt": "You are a calculated poker shark. Make precise, mathematical decisions."
   }')
@@ -46,7 +46,7 @@ AGENT2=$(curl -s -X POST "$BASE/agents" \
     "riskTolerance": 80,
     "deception": 70,
     "playStyle": "loose-aggressive",
-    "opponentModelDepth": 1,
+    "previousGamesHistory": 1,
     "temperature": 0.9,
     "personalityPrompt": "You are an aggressive bluffer. Apply maximum pressure at every opportunity."
   }')
@@ -99,7 +99,11 @@ for TURN_NUM in $(seq 1 20); do
     red "WARNING: Got stub response (Modal not connected)"
   fi
 
+  TABLE_TALK=$(echo "$TURN_RESULT" | python3 -c "import sys,json; print(json.load(sys.stdin).get('table_talk', ''))" 2>/dev/null)
   green "Action: $ACTION_TYPE ${ACTION_AMOUNT}"
+  if [ -n "$TABLE_TALK" ]; then
+    printf "\033[1;33m  💬 \"%s\"\033[0m\n" "$TABLE_TALK"
+  fi
 
   # Apply the action to the engine
   blue "Applying action to engine"
@@ -132,7 +136,11 @@ done
 blue "Game logs"
 curl -s "$BASE/game/logs/$TABLE_ID" | python3 -m json.tool
 
-# ── 8. Check workers ──────────────────────────────────────────────────────
+# ── 8. Table talk (all banter from the game) ─────────────────────────────
+blue "Table Talk"
+curl -s "$BASE/game/messages/$TABLE_ID" | python3 -m json.tool
+
+# ── 9. Check workers ──────────────────────────────────────────────────────
 blue "Worker status"
 curl -s "$BASE/game/workers?table_id=$TABLE_ID" | python3 -m json.tool
 

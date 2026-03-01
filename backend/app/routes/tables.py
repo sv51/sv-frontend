@@ -5,6 +5,7 @@ from flask import Blueprint, request, jsonify
 from app.engine.table import Table
 from app.engine.state_snapshot import build_public_state, build_player_view
 from app.engine import hand_history
+from app.services import file_logger
 
 tables_bp = Blueprint("tables", __name__)
 
@@ -128,6 +129,7 @@ def submit_action(table_id: str):
         summary = table.finish_hand()
         if not isinstance(summary, str):
             hand_history.record(summary, table_id)
+            file_logger.log_hand_result(table_id, summary)
             response["hand_complete"] = True
             response["summary"] = summary
     else:

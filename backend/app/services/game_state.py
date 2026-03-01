@@ -98,8 +98,34 @@ def build_user_message(game_state: dict) -> str:
         opp_parts = [f"Player {o['id']}: {o['stack']}" for o in opponents]
         lines.append(f"Opponent stacks: {', '.join(opp_parts)}")
 
+    # Full hand history (all streets up to now)
+    full_history = game_state.get("hand_action_history", [])
+    if full_history:
+        lines.append("Hand action history:")
+        current_phase = None
+        for entry in full_history:
+            phase = entry.get("phase", "")
+            if phase != current_phase:
+                current_phase = phase
+                phase_label = ROUND_LABELS.get(phase, phase)
+                lines.append(f"  [{phase_label}]")
+            act = entry.get("action", "?")
+            amt = entry.get("amount")
+            pid = entry.get("player_id", "?")
+            amt_str = f" {amt}" if amt is not None else ""
+            lines.append(f"    Player {pid}: {act}{amt_str}")
+
+    # Current street betting (for quick reference)
     history = game_state.get("betting_history", [])
-    if history:
+    if history and full_history:
+        lines.append(f"This street ({round_label}):")
+        for entry in history:
+            act = entry.get("action", "?")
+            amt = entry.get("amount")
+            pid = entry.get("player_id", "?")
+            amt_str = f" {amt}" if amt is not None else ""
+            lines.append(f"  Player {pid}: {act}{amt_str}")
+    elif history:
         lines.append("Betting this round:")
         for entry in history:
             act = entry.get("action", "?")
@@ -120,8 +146,11 @@ def build_user_message(game_state: dict) -> str:
         lines.append(f"Legal actions: {' | '.join(action_strs)}")
 
     lines.append("")
-    lines.append("Decide your action now. Respond with ONLY a JSON object: "
-                  '{"action": "<action>", "amount": <number or null>, "reasoning": "<brief>"}')
+    lines.append(
+        "Decide your action now. Respond with ONLY a JSON object: "
+        '{"action": "<action>", "amount": <number or null>, '
+        '"reasoning": "<brief>", "table_talk": "<short punny one-liner>"}'
+    )
 
     return "\n".join(lines)
 
@@ -182,6 +211,7 @@ def parse_action(raw_response: str, legal_actions: list[dict]) -> dict:
     action = str(extracted.get("action", "")).lower().strip()
     amount = extracted.get("amount")
     reasoning = str(extracted.get("reasoning", ""))
+    table_talk = str(extracted.get("table_talk", "")).strip() or None
 
     if action == "all_in" and "all_in" not in legal_types:
         raise_action = _find_raise_action(legal_actions)
@@ -191,7 +221,7 @@ def parse_action(raw_response: str, legal_actions: list[dict]) -> dict:
 
     if action not in legal_types:
         best = _best_fallback(legal_types)
-        return {"action": best, "amount": None, "reasoning": f"Illegal action '{action}', falling back to {best}.", "parse_ok": False, "raw": raw_response}
+        return {"action": best, "amount": None, "reasoning": f"Illegal action '{action}', falling back to {best}.", "parse_ok": False, "raw": raw_response, "table_talk": table_talk}
 
     if action == "raise":
         raise_spec = _find_raise_action(legal_actions)
@@ -206,7 +236,7 @@ def parse_action(raw_response: str, legal_actions: list[dict]) -> dict:
     else:
         amount = None
 
-    return {"action": action, "amount": amount, "reasoning": reasoning, "parse_ok": True}
+    return {"action": action, "amount": amount, "reasoning": reasoning, "parse_ok": True, "table_talk": table_talk}
 
 
 def _extract_json(text: str) -> dict | None:

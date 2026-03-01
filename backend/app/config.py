@@ -68,37 +68,27 @@ PLAY_STYLES = {
 # The frontend uses these short keys in the baseLLM select dropdown.
 # Each maps to the real backend model that will be used for inference.
 FRONTEND_MODEL_MAP = {
-    "mistral-7b-instruct":      "mistral-7b-instruct",
-    "llama-3.1-8b-instruct":    "llama-3.1-8b-instruct",
-    "devstral-small-24b":       "devstral-small-24b",
-    "qwen3.5-27b":              "qwen3.5-27b",
+    "gpt-4o-mini":      "mistral-7b-instruct",
+    "claude-haiku":     "devstral-small-24b",
+    "gemma-2b":         "llama-3.1-8b-instruct",
+    "phi-3-mini":       "qwen3.5-27b",
+    "llama-3.1-8b":     "llama-3.1-8b-instruct",
 }
 
-# Frontend display metadata for each model (shown in the model picker)
-# Ordered by cost (cheapest first). "cost" is credit cost for the agent.
+# Frontend display metadata for each alias (shown in the model picker)
 FRONTEND_MODELS = [
-    {"value": "mistral-7b-instruct",   "label": "Mistral 7B Instruct",   "description": "Fast & capable 7B model (Mistral AI)",    "cost": 0},
-    {"value": "llama-3.1-8b-instruct", "label": "Llama 3.1 8B Instruct", "description": "Compact instruct model with 128K context (Meta)", "cost": 50},
-    {"value": "devstral-small-24b",    "label": "Devstral Small 24B",    "description": "Agentic coding model with 256K context (Mistral)", "cost": 100},
-    {"value": "qwen3.5-27b",          "label": "Qwen 3.5 27B",          "description": "Latest 27B with native reasoning (Alibaba)",  "cost": 200},
+    {"value": "gpt-4o-mini",  "label": "GPT-4o Mini",     "description": "Fast & capable (OpenAI)"},
+    {"value": "claude-haiku", "label": "Claude Haiku",     "description": "Quick & efficient (Anthropic)"},
+    {"value": "gemma-2b",     "label": "Gemma 2B",         "description": "Lightweight open model (Google)"},
+    {"value": "phi-3-mini",   "label": "Phi-3 Mini",       "description": "Small but mighty (Microsoft)"},
+    {"value": "llama-3.1-8b", "label": "Llama 3.1 8B",     "description": "Open-source powerhouse (Meta)"},
 ]
-
-# Depth costs (credit cost per opponent-model-depth level 1–5)
-DEPTH_COSTS = {
-    1: 0,
-    2: 25,
-    3: 50,
-    4: 100,
-    5: 200,
-}
 
 # Internal-only model key for the house agent (not user-selectable).
 # This is the GTO fine-tuned model that plays against users in every room.
 HOUSE_AGENT_MODEL = "poker-qwen3-8b"
 
 VALID_FRONTEND_MODEL_KEYS = set(FRONTEND_MODEL_MAP.keys())
-
-DEFAULT_MODEL = "mistral-7b-instruct"
 
 # ── Model Registry ──────────────────────────────────────────────────────────
 SUPPORTED_MODELS = {
@@ -281,9 +271,22 @@ DEFAULTS = {
     "deception": 30,
     "personalityPrompt": "",
     "playStyle": "tight-aggressive",
-    "opponentModelDepth": 2,
+    "previousGamesHistory": 0,
     "temperature": 0.7,
 }
+
+# Levels for previousGamesHistory:
+#   0 — disabled (no Supermemory retrieval)
+#   1 — minimal: 1 query, 2 results, brief context
+#   2 — moderate: 2 queries, 4 results
+#   3 — full: all queries (opponents, self-learnings, board), 10+ results
+HISTORY_LEVELS = {
+    0: {"label": "Disabled", "description": "No previous game history used"},
+    1: {"label": "Minimal", "description": "Brief highlights from past games"},
+    2: {"label": "Moderate", "description": "Key patterns and opponent notes from past games"},
+    3: {"label": "Full", "description": "Comprehensive history including all opponent profiles and board analysis"},
+}
+
 
 # ── Game constants matching frontend ────────────────────────────────────────
 MAX_PLAYERS = 5

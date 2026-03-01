@@ -5,7 +5,7 @@ Core orchestration service.
 
 Manages agent configurations in memory and assembles final prompts
 by merging personality prompt + play style + risk calibration +
-deception/bluff guidance + opponent modeling depth.
+deception/bluff guidance.
 
 Models are not called here — this service only *prepares* the payload
 that will be sent to Modal (open-source) or an API provider later.
@@ -14,6 +14,7 @@ that will be sent to Modal (open-source) or an API provider later.
 from app.config import SUPPORTED_MODELS, PLAY_STYLES
 from app.models.agent_config import AgentConfig
 from app.presets.prompts import get_template
+from app.services.table_talk import TABLE_TALK_PROMPT
 
 _agents: dict[str, AgentConfig] = {}
 
@@ -92,33 +93,10 @@ def _build_deception_clause(bluff_freq: float) -> str:
     return "You are a prolific bluffer. Deception is your primary weapon."
 
 
-def _build_depth_clause(depth: int) -> str:
-    """Translate opponent model depth (1-5) to prompt guidance."""
-    if depth <= 1:
-        return "Focus on your own cards. Do not try to model opponent behavior."
-    if depth <= 2:
-        return "Consider basic opponent tendencies (tight vs loose, aggressive vs passive)."
-    if depth <= 3:
-        return (
-            "Actively model opponents: track their betting patterns, adjust to their "
-            "tendencies, and exploit predictable players."
-        )
-    if depth <= 4:
-        return (
-            "Deeply analyze opponents: consider their likely hand ranges based on "
-            "actions, and think about what they think you have."
-        )
-    return (
-        "Perform elite-level opponent modeling. Think multiple levels deep: what "
-        "do they have, what do they think you have, and what do they think you "
-        "think they have. Exploit meta-game dynamics."
-    )
-
-
 def assemble_prompt(agent: AgentConfig) -> dict:
     """
     Build the final assembled prompt from personality prompt, play style,
-    risk calibration, deception, and opponent modeling depth.
+    risk calibration, and deception guidance.
     Returns the full config payload ready for dispatch to Modal or an API provider.
     """
     sections: list[str] = []
@@ -137,6 +115,7 @@ def assemble_prompt(agent: AgentConfig) -> dict:
     sections.append(_build_risk_clause(agent.risk_score))
     sections.append(_build_deception_clause(agent.bluff_frequency))
     sections.append(_build_depth_clause(agent.opponent_model_depth))
+    sections.append(TABLE_TALK_PROMPT)
 
     assembled_prompt = "\n\n".join(sections)
 

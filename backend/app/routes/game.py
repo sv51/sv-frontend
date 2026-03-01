@@ -24,6 +24,8 @@ from app.services import nudges
 from app.services import logging_service
 from app.services import supermemory
 from app.services.security import validate_action_schema, check_rate_limit, sanitize_response
+from app.services.table_talk import filter_table_talk
+from app.services import file_logger
 from app.engine.state_snapshot import build_game_state_for_orchestrator
 from app.config import SUPPORTED_MODELS, resolve_frontend_model
 
@@ -85,11 +87,14 @@ def full_turn():
     assembled = orchestrator.assemble_prompt(agent)
     agent_memory = memory_svc.get_or_create(agent_id, game_id)
 
-    # Fetch long-term memory from Supermemory (cross-game opponent notes, learnings)
+    # Fetch long-term memory from Supermemory based on agent's history level
     opponent_ids = [o.get("id", str(o)) for o in game_state.get("opponent_stacks", [])]
     street = game_state.get("round", "preflop")
     board = game_state.get("community_cards", [])
-    long_term_ctx = supermemory.get_decision_context(agent_id, opponent_ids, street, board)
+    long_term_ctx = supermemory.get_decision_context(
+        agent_id, opponent_ids, street, board,
+        history_level=agent.previous_games_history,
+    )
 
     memory_context = agent_memory.build_memory_context(long_term_context=long_term_ctx)
 
@@ -97,10 +102,14 @@ def full_turn():
     if memory_context:
         assembled["assembled_system_prompt"] += f"\n\n{memory_context}"
 
-    # Inject visible messages
+    # Inject visible messages with agent names instead of raw UUIDs
     visible_messages = communication.get_messages_for_player(game_id, agent_id)
     if visible_messages:
-        msg_lines = [f"[{m['sender_id'][:8]}]: {m['content']}" for m in visible_messages[-5:]]
+        msg_lines = []
+        for m in visible_messages[-5:]:
+            sender = orchestrator.get_agent(m["sender_id"])
+            name = sender.name if sender else m["sender_id"][:8]
+            msg_lines.append(f"[{name}]: {m['content']}")
         assembled["assembled_system_prompt"] += "\n\n=== Table Chat ===\n" + "\n".join(msg_lines)
 
     inference_req = build_inference_request(assembled, game_state)
@@ -134,6 +143,9 @@ def full_turn():
         # If thinking emission fails, don't block the main flow
         pass
 
+    # File log: turn start
+    file_logger.log_turn_start(game_id, agent_id, agent.name, hand_id, game_state.get("round", "?"))
+
     # Step 2: Call Modal worker
     resolved = agent.resolved_model
     model_meta = SUPPORTED_MODELS.get(resolved, {})
@@ -161,6 +173,19 @@ def full_turn():
     inference_ms = timer.elapsed_ms
     raw_response = sanitize_response(result.get("raw_response", ""))
 
+    # File log: full prompt that was injected into the model
+    file_logger.log_prompt(
+        game_id=game_id,
+        agent_id=agent_id,
+        agent_name=agent.name,
+        hand_id=hand_id,
+        phase=game_state.get("round", "?"),
+        system_prompt=inference_req["messages"][0]["content"],
+        user_message=inference_req["messages"][1]["content"],
+        game_state=game_state,
+        raw_response=raw_response,
+    )
+
     # Step 3: Parse and validate action
     legal_actions = game_state.get("legal_actions", [])
     parsed = parse_action(raw_response, legal_actions)
@@ -171,7 +196,40 @@ def full_turn():
         logging_service.log_failure(agent_id, game_id, hand_id, "invalid_json", schema_err, raw_response)
         parsed = {"action": "fold", "type": "fold", "amount": None, "reasoning": f"Schema error: {schema_err}", "parse_ok": False}
 
-    # Step 4: Log and update memory
+    # Step 4: Table talk — filter, store, and broadcast via socket
+    raw_talk = parsed.pop("table_talk", None)
+    filtered_talk = filter_table_talk(raw_talk or "", agent.name) if raw_talk else None
+    if filtered_talk:
+        msg = communication.send_message(
+            game_id=game_id,
+            sender_id=agent_id,
+            content=filtered_talk,
+            phase="on_your_turn",
+            recipient_id=None,
+            current_hand_number=game_state.get("hand_number", 0),
+        )
+        if isinstance(msg, dict):
+            from app import socketio
+            socketio.emit("table-talk", {
+                "agentId": agent_id,
+                "agentName": agent.name,
+                "message": filtered_talk,
+                "action": parsed.get("action", "fold"),
+                "timestamp": msg.get("timestamp", ""),
+            }, room=table_id)
+
+    # File log: turn result
+    file_logger.log_turn_result(
+        game_id=game_id,
+        agent_name=agent.name,
+        action={"type": parsed.get("action", "fold"), "amount": parsed.get("amount")},
+        reasoning=parsed.get("reasoning", ""),
+        table_talk=filtered_talk,
+        inference_ms=inference_ms,
+        parse_ok=parsed.get("parse_ok", False),
+    )
+
+    # Step 5: Log and update memory
     reasoning = parsed.get("reasoning", "")
     memory_update = parsed.get("memory_update")
 
@@ -224,13 +282,16 @@ def full_turn():
         )
 
     # Return validated action for the engine
-    return jsonify({
+    response = {
         "action": {"type": parsed.get("action", "fold"), "amount": parsed.get("amount")},
         "parse_ok": parsed.get("parse_ok", False),
         "reasoning": reasoning,
         "inference_latency_ms": round(inference_ms, 1),
         "stub": result.get("stub", False),
-    })
+    }
+    if filtered_talk:
+        response["table_talk"] = filtered_talk
+    return jsonify(response)
 
 
 @game_bp.route("/game/build-prompt", methods=["POST"])

@@ -294,7 +294,7 @@ class PokerHand:
             return self._advance_phase()
 
         next_idx = self._find_next_actor(
-            (self.action_index + 1) % self._num_players, include_start=False
+            (self.action_index + 1) % self._num_players, include_start=True
         )
         if next_idx is None:
             return self._advance_phase()

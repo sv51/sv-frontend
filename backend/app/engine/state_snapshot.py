@@ -112,17 +112,33 @@ def build_game_state_for_orchestrator(table: Table, player_id: str) -> dict:
         if p.player_id != player_id and not p.is_folded
     ]
 
-    betting_history = [
+    # Current street's betting (for the concise "Betting this round" section)
+    current_street_history = [
         entry for entry in hand.action_log
         if entry.get("event") == "action" and entry.get("phase") == hand.phase.value
     ]
-    formatted_history = [
+    formatted_current = [
         {
             "player_id": e["player_id"],
             "action": e["action_type"],
             "amount": e.get("amount"),
         }
-        for e in betting_history
+        for e in current_street_history
+    ]
+
+    # Full hand action log (all streets) so the agent sees the complete picture
+    all_actions = [
+        entry for entry in hand.action_log
+        if entry.get("event") == "action"
+    ]
+    formatted_all = [
+        {
+            "player_id": e["player_id"],
+            "action": e["action_type"],
+            "amount": e.get("amount"),
+            "phase": e.get("phase"),
+        }
+        for e in all_actions
     ]
 
     return {
@@ -136,6 +152,7 @@ def build_game_state_for_orchestrator(table: Table, player_id: str) -> dict:
         "player_stack": player.stack,
         "opponent_stacks": opponents,
         "position": position,
-        "betting_history": formatted_history,
+        "betting_history": formatted_current,
+        "hand_action_history": formatted_all,
         "legal_actions": hand.get_legal_actions(player_id),
     }

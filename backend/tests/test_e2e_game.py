@@ -110,7 +110,7 @@ agent1_data = {
     "deception": 40,
     "personalityPrompt": "Aggressive but calculated",
     "playStyle": "tight-aggressive",
-    "opponentModelDepth": 3,
+    "previousGamesHistory": 2,
     "userId": "user-alice",
 }
 r = post("/api/agents", agent1_data)
@@ -119,7 +119,7 @@ check("Create agent Alpha → 201", r.status_code == 201)
 check("Agent has id", "id" in a1 and len(a1["id"]) > 10)
 check("Agent returns camelCase fields", all(k in a1 for k in
       ["baseLLM", "riskTolerance", "deception", "personalityPrompt",
-       "playStyle", "opponentModelDepth", "createdAt", "updatedAt", "userId"]))
+       "playStyle", "previousGamesHistory", "createdAt", "updatedAt", "userId"]))
 check("riskTolerance preserved", a1["riskTolerance"] == 70)
 check("baseLLM preserved", a1["baseLLM"] == "gpt-4o-mini")
 AGENT1_ID = a1["id"]
@@ -131,7 +131,7 @@ agent2_data = {
     "deception": 60,
     "personalityPrompt": "Tricky and unpredictable",
     "playStyle": "loose-aggressive",
-    "opponentModelDepth": 2,
+    "previousGamesHistory": 1,
     "userId": "user-bob",
 }
 r = post("/api/agents", agent2_data)
@@ -145,7 +145,7 @@ agent3_data = {
     "riskTolerance": 50,
     "deception": 20,
     "playStyle": "tight-passive",
-    "opponentModelDepth": 1,
+    "previousGamesHistory": 0,
     "userId": "user-charlie",
 }
 r = post("/api/agents", agent3_data)
