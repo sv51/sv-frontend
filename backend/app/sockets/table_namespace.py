@@ -93,7 +93,9 @@ def register_socket_events(socketio, table_manager):
             table = table_manager.get(table_id)
             if table:
                 name_map = _name_maps.get(table_id, {})
-                state = build_frontend_game_state(table, room_code, name_map=name_map)
+                state = build_frontend_game_state(
+                    table, room_code, name_map=name_map, viewer_id=user_id
+                )
                 emit("game-state", state)
                 return
 
@@ -480,9 +482,24 @@ def bind_room_to_table(room_code: str, table_id: str, name_map: dict[str, str] |
 
 
 def emit_game_started(socketio_ref, room_code: str, table, name_map: dict[str, str] | None = None):
-    """Broadcast game-started to everyone in the room."""
-    state = build_frontend_game_state(table, room_code, name_map=name_map)
-    socketio_ref.emit("game-started", state, room=room_code)
+    """Send per-player game-started events so each player sees their own hole cards."""
+    # Build a set of sids in this room with their user_ids
+    room_sids: list[tuple[str, str]] = []
+    for sid, info in _sid_to_room.items():
+        if info["roomCode"] == room_code:
+            room_sids.append((sid, info["userId"]))
+
+    if room_sids:
+        # Send each player a personalised state with their own cards revealed
+        for sid, user_id in room_sids:
+            state = build_frontend_game_state(
+                table, room_code, name_map=name_map, viewer_id=user_id
+            )
+            socketio_ref.emit("game-started", state, to=sid)
+    else:
+        # Fallback: broadcast without viewer (shouldn't happen normally)
+        state = build_frontend_game_state(table, room_code, name_map=name_map)
+        socketio_ref.emit("game-started", state, room=room_code)
 
 
 def emit_turn_to_agent(socketio_ref, table_id: str, table, player_id: str):
@@ -515,6 +532,18 @@ def emit_phase_changed(socketio_ref, room_code: str, phase: str):
 
 
 def emit_full_state_sync(socketio_ref, room_code: str, table, name_map: dict[str, str] | None = None):
-    """Emit full game state snapshot for synchronization."""
-    state = build_frontend_game_state(table, room_code, name_map=name_map)
-    socketio_ref.emit("game:full_state_sync", state, room=room_code, skip_sid=True)
+    """Emit full game state snapshot for synchronization (per-player with cards)."""
+    room_sids: list[tuple[str, str]] = []
+    for sid, info in _sid_to_room.items():
+        if info["roomCode"] == room_code:
+            room_sids.append((sid, info["userId"]))
+
+    if room_sids:
+        for sid, user_id in room_sids:
+            state = build_frontend_game_state(
+                table, room_code, name_map=name_map, viewer_id=user_id
+            )
+            socketio_ref.emit("game:full_state_sync", state, to=sid)
+    else:
+        state = build_frontend_game_state(table, room_code, name_map=name_map)
+        socketio_ref.emit("game:full_state_sync", state, room=room_code)
