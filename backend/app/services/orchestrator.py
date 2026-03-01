@@ -93,6 +93,23 @@ def _build_deception_clause(bluff_freq: float) -> str:
     return "You are a prolific bluffer. Deception is your primary weapon."
 
 
+def _build_history_clause(level: int) -> str:
+    """Translate previousGamesHistory level (0-3) into prompt guidance."""
+    if level <= 0:
+        return "You have no memory of previous games. Treat every hand fresh."
+    if level == 1:
+        return "You remember brief highlights from past games. Use them lightly."
+    if level == 2:
+        return (
+            "You recall key patterns and opponent tendencies from past games. "
+            "Factor them into your decisions."
+        )
+    return (
+        "You have comprehensive memory of previous games: opponent profiles, "
+        "board patterns, and strategic learnings. Use all of it aggressively."
+    )
+
+
 def assemble_prompt(agent: AgentConfig) -> dict:
     """
     Build the final assembled prompt from personality prompt, play style,
@@ -114,7 +131,7 @@ def assemble_prompt(agent: AgentConfig) -> dict:
 
     sections.append(_build_risk_clause(agent.risk_score))
     sections.append(_build_deception_clause(agent.bluff_frequency))
-    sections.append(_build_depth_clause(agent.opponent_model_depth))
+    sections.append(_build_history_clause(agent.previous_games_history))
     sections.append(TABLE_TALK_PROMPT)
 
     assembled_prompt = "\n\n".join(sections)

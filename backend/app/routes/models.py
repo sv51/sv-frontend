@@ -9,8 +9,6 @@ from app.config import (
     PLAY_STYLES,
     FRONTEND_MODELS,
     FRONTEND_MODEL_MAP,
-    DEPTH_COSTS,
-    DEFAULT_MODEL,
     get_enabled_models,
     get_all_models_by_type,
 )
