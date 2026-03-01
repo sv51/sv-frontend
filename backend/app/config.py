@@ -266,14 +266,27 @@ def get_all_models_by_type() -> dict:
 
 # ── Defaults matching frontend DEFAULT_AGENT_VALUES ─────────────────────────
 DEFAULTS = {
-    "baseLLM": "gpt-4o-mini",
+    "baseLLM": "mistral-7b-instruct",
     "riskTolerance": 50,
     "deception": 30,
     "personalityPrompt": "",
     "playStyle": "tight-aggressive",
-    "opponentModelDepth": 2,
+    "previousGamesHistory": 0,
     "temperature": 0.7,
 }
+
+# Levels for previousGamesHistory:
+#   0 — disabled (no Supermemory retrieval)
+#   1 — minimal: 1 query, 2 results, brief context
+#   2 — moderate: 2 queries, 4 results
+#   3 — full: all queries (opponents, self-learnings, board), 10+ results
+HISTORY_LEVELS = {
+    0: {"label": "Disabled", "description": "No previous game history used"},
+    1: {"label": "Minimal", "description": "Brief highlights from past games"},
+    2: {"label": "Moderate", "description": "Key patterns and opponent notes from past games"},
+    3: {"label": "Full", "description": "Comprehensive history including all opponent profiles and board analysis"},
+}
+
 
 # ── Game constants matching frontend ────────────────────────────────────────
 MAX_PLAYERS = 5

@@ -2,6 +2,8 @@ from flask import Flask
 from flask_cors import CORS
 from flask_socketio import SocketIO
 
+import os
+
 socketio = SocketIO()
 
 
@@ -11,7 +13,8 @@ def create_app():
 
     app.config.from_object("app.config.Config")
 
-    socketio.init_app(app, cors_allowed_origins="*", async_mode="threading")
+    async_mode = "eventlet" if os.environ.get("RENDER") else "threading"
+    socketio.init_app(app, cors_allowed_origins="*", async_mode=async_mode)
 
     from app.routes.agents import agents_bp
     from app.routes.models import models_bp

@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from app.config import (
     DEFAULTS,
     FRONTEND_MODEL_MAP,
+    HISTORY_LEVELS,
     PLAY_STYLES,
     SUPPORTED_MODELS,
     VALID_FRONTEND_MODEL_KEYS,
@@ -31,7 +32,7 @@ class AgentConfig:
         deception: int = DEFAULTS["deception"],
         personality_prompt: str = DEFAULTS["personalityPrompt"],
         play_style: str = DEFAULTS["playStyle"],
-        opponent_model_depth: int = DEFAULTS["opponentModelDepth"],
+        previous_games_history: int = DEFAULTS["previousGamesHistory"],
         temperature: float = DEFAULTS["temperature"],
         user_id: str = "",
         agent_id: str | None = None,
@@ -44,7 +45,7 @@ class AgentConfig:
         self.deception = deception
         self.personality_prompt = personality_prompt
         self.play_style = play_style
-        self.opponent_model_depth = opponent_model_depth
+        self.previous_games_history = previous_games_history
         self.temperature = temperature
         self.created_at = datetime.now(timezone.utc).isoformat()
         self.updated_at = self.created_at
@@ -74,7 +75,7 @@ class AgentConfig:
 
     _UPDATABLE = {
         "name", "base_llm", "risk_tolerance", "deception",
-        "personality_prompt", "play_style", "opponent_model_depth",
+        "personality_prompt", "play_style", "previous_games_history",
         "temperature", "user_id",
     }
 
@@ -85,7 +86,7 @@ class AgentConfig:
         "deception": "deception",
         "personalityPrompt": "personality_prompt",
         "playStyle": "play_style",
-        "opponentModelDepth": "opponent_model_depth",
+        "previousGamesHistory": "previous_games_history",
         "userId": "user_id",
         "name": "name",
         "temperature": "temperature",
@@ -110,7 +111,7 @@ class AgentConfig:
             "personalityPrompt": self.personality_prompt,
             "baseLLM": self.base_llm,
             "playStyle": self.play_style,
-            "opponentModelDepth": self.opponent_model_depth,
+            "previousGamesHistory": self.previous_games_history,
             "createdAt": self.created_at,
             "updatedAt": self.updated_at,
         }
@@ -125,7 +126,7 @@ class AgentConfig:
             deception=data.get("deception", DEFAULTS["deception"]),
             personality_prompt=data.get("personalityPrompt", data.get("personality_prompt", DEFAULTS["personalityPrompt"])),
             play_style=data.get("playStyle", data.get("play_style", DEFAULTS["playStyle"])),
-            opponent_model_depth=data.get("opponentModelDepth", data.get("opponent_model_depth", DEFAULTS["opponentModelDepth"])),
+            previous_games_history=data.get("previousGamesHistory", data.get("previous_games_history", DEFAULTS["previousGamesHistory"])),
             temperature=data.get("temperature", DEFAULTS["temperature"]),
             user_id=data.get("userId", data.get("user_id", "")),
             agent_id=data.get("id"),

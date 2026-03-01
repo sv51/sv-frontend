@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { AuthGuard } from "@/components/auth/auth-guard";
 import { AgentForm } from "@/components/agent/agent-form";
@@ -11,7 +11,13 @@ import { toast } from "sonner";
 export default function NewAgentPage() {
   const router = useRouter();
   const createAgent = useUserStore((s) => s.createAgent);
+  const credits = useUserStore((s) => s.credits);
+  const fetchCredits = useUserStore((s) => s.fetchCredits);
   const [isLoading, setIsLoading] = useState(false);
+
+  useEffect(() => {
+    fetchCredits();
+  }, [fetchCredits]);
 
   const handleSubmit = async (values: AgentConfigFormValues) => {
     setIsLoading(true);
@@ -36,7 +42,7 @@ export default function NewAgentPage() {
             decision-making model.
           </p>
         </div>
-        <AgentForm onSubmit={handleSubmit} isLoading={isLoading} submitLabel="Create Agent" />
+        <AgentForm onSubmit={handleSubmit} isLoading={isLoading} submitLabel="Create Agent" userCredits={credits} />
       </div>
     </AuthGuard>
   );

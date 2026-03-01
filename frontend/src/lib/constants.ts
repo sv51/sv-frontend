@@ -1,12 +1,11 @@
 import type { LLMModel, PlayStyle } from "@/types";
 
-// ---- LLM Model Options ----
-export const LLM_MODELS: { value: LLMModel; label: string; description: string }[] = [
-  { value: "gpt-4o-mini", label: "GPT-4o Mini", description: "Fast & capable (OpenAI)" },
-  { value: "claude-haiku", label: "Claude Haiku", description: "Quick & efficient (Anthropic)" },
-  { value: "gemma-2b", label: "Gemma 2B", description: "Lightweight open model (Google)" },
-  { value: "phi-3-mini", label: "Phi-3 Mini", description: "Small but mighty (Microsoft)" },
-  { value: "llama-3.1-8b", label: "Llama 3.1 8B", description: "Open-source powerhouse (Meta)" },
+// ---- LLM Model Options (fallback — real list fetched from backend /api/models/selectable) ----
+export const LLM_MODELS: { value: string; label: string; description: string; cost: number }[] = [
+  { value: "mistral-7b-instruct",   label: "Mistral 7B Instruct",   description: "Fast & capable 7B model (Mistral AI) — Free", cost: 0 },
+  { value: "llama-3.1-8b-instruct", label: "Llama 3.1 8B Instruct", description: "Compact instruct model with 128K context (Meta)", cost: 50 },
+  { value: "devstral-small-24b",    label: "Devstral Small 24B",    description: "Agentic coding model with 256K context (Mistral)", cost: 100 },
+  { value: "qwen3.5-27b",          label: "Qwen 3.5 27B",          description: "Latest 27B with native reasoning (Alibaba)", cost: 200 },
 ];
 
 // ---- Play Style Options ----
@@ -39,10 +38,37 @@ export const DEFAULT_AGENT_VALUES = {
   riskTolerance: 50,
   deception: 30,
   personalityPrompt: "",
-  baseLLM: "gpt-4o-mini" as LLMModel,
+  baseLLM: "mistral-7b-instruct" as LLMModel,
   playStyle: "tight-aggressive" as PlayStyle,
-  opponentModelDepth: 2,
+  opponentModelDepth: 1,
 };
+
+// ---- Credit Costs ----
+
+/** Cost per model tier when creating/updating an agent (fallback — real costs from backend). */
+export const MODEL_COSTS: Record<string, number> = {
+  "mistral-7b-instruct":   0,   // base model — free
+  "llama-3.1-8b-instruct": 50,
+  "devstral-small-24b":    100,
+  "qwen3.5-27b":           200,
+};
+
+/** Cost per opponent-model-depth level (1–5). Level 1 is free. */
+export const DEPTH_COSTS: Record<number, number> = {
+  1: 0,
+  2: 25,
+  3: 50,
+  4: 100,
+  5: 200,
+};
+
+/** Starting credits for new users */
+export const STARTING_CREDITS = 1000;
+
+/** Calculate total credit cost for an agent configuration */
+export function calcAgentCost(baseLLM: string, opponentModelDepth: number): number {
+  return (MODEL_COSTS[baseLLM] ?? 0) + (DEPTH_COSTS[opponentModelDepth] ?? 0);
+}
 
 // ---- Game Constants ----
 export const MAX_PLAYERS = 5;

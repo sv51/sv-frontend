@@ -1,14 +1,17 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { agentConfigSchema, type AgentConfigFormValues } from "@/lib/validators";
-import { DEFAULT_AGENT_VALUES, LLM_MODELS, PLAY_STYLES } from "@/lib/constants";
+import { DEFAULT_AGENT_VALUES, LLM_MODELS, PLAY_STYLES, DEPTH_COSTS } from "@/lib/constants";
+import { API_URL } from "@/lib/constants";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Slider } from "@/components/ui/slider";
 import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
 import {
   Select,
   SelectContent,
@@ -33,13 +36,14 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Bot, Brain, Flame, Eye, Sparkles } from "lucide-react";
+import { Bot, Brain, Flame, Eye, Sparkles, Coins } from "lucide-react";
 
 interface AgentFormProps {
   defaultValues?: Partial<AgentConfigFormValues>;
   onSubmit: (values: AgentConfigFormValues) => void;
   isLoading?: boolean;
   submitLabel?: string;
+  userCredits?: number | null;
 }
 
 export function AgentForm({
@@ -47,11 +51,55 @@ export function AgentForm({
   onSubmit,
   isLoading = false,
   submitLabel = "Save Agent",
+  userCredits,
 }: AgentFormProps) {
+  // Fetch selectable models from backend (falls back to hardcoded constants)
+  const [models, setModels] = useState(LLM_MODELS);
+  const [depthCosts, setDepthCosts] = useState<Record<number, number>>(DEPTH_COSTS);
+
+  useEffect(() => {
+    fetch(`${API_URL}/api/models/selectable`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.models?.length) {
+          setModels(data.models);
+        }
+        if (data?.depthCosts) {
+          const parsed: Record<number, number> = {};
+          for (const [k, v] of Object.entries(data.depthCosts)) {
+            parsed[Number(k)] = v as number;
+          }
+          setDepthCosts(parsed);
+        }
+      })
+      .catch(() => {
+        // Use fallback constants on error
+      });
+  }, []);
+
+  // Build model cost lookup from the fetched models list
+  const modelCosts: Record<string, number> = {};
+  for (const m of models) {
+    modelCosts[m.value] = m.cost;
+  }
+
   const form = useForm<AgentConfigFormValues>({
     resolver: zodResolver(agentConfigSchema),
     defaultValues: { ...DEFAULT_AGENT_VALUES, ...defaultValues },
   });
+
+  const watchedModel = form.watch("baseLLM");
+  const watchedDepth = form.watch("opponentModelDepth");
+  const calcCost = (model: string, depth: number) =>
+    (modelCosts[model] ?? 0) + (depthCosts[depth] ?? 0);
+  const totalCost = calcCost(watchedModel, watchedDepth);
+
+  // For edits: cost difference from original config
+  const originalCost = defaultValues
+    ? calcCost(defaultValues.baseLLM ?? DEFAULT_AGENT_VALUES.baseLLM, defaultValues.opponentModelDepth ?? DEFAULT_AGENT_VALUES.opponentModelDepth)
+    : 0;
+  const costDiff = defaultValues ? totalCost - originalCost : totalCost;
+  const canAfford = userCredits == null || userCredits >= costDiff;
 
   return (
     <Form {...form}>
@@ -257,6 +305,9 @@ export function AgentForm({
                   <FormDescription>
                     How deeply the agent analyzes opponents&apos; moves. Higher = more
                     compute, better reads.
+                    <span className="ml-1 text-yellow-600 dark:text-yellow-400 font-medium">
+                      ({depthCosts[field.value] === 0 ? "Free" : `${depthCosts[field.value]} credits`})
+                    </span>
                   </FormDescription>
                   <FormMessage />
                 </FormItem>
@@ -290,16 +341,24 @@ export function AgentForm({
                       </SelectTrigger>
                     </FormControl>
                     <SelectContent>
-                      {LLM_MODELS.map((model) => (
-                        <SelectItem key={model.value} value={model.value}>
-                          <div className="flex flex-col">
-                            <span>{model.label}</span>
-                            <span className="text-xs text-muted-foreground">
-                              {model.description}
-                            </span>
-                          </div>
-                        </SelectItem>
-                      ))}
+                      {models.map((model) => {
+                        const cost = modelCosts[model.value] ?? 0;
+                        return (
+                          <SelectItem key={model.value} value={model.value}>
+                            <div className="flex items-center justify-between gap-3 w-full">
+                              <div className="flex flex-col">
+                                <span>{model.label}</span>
+                                <span className="text-xs text-muted-foreground">
+                                  {model.description}
+                                </span>
+                              </div>
+                              <Badge variant={cost === 0 ? "secondary" : "outline"} className="ml-auto shrink-0 text-xs">
+                                {cost === 0 ? "Free" : `${cost} cr`}
+                              </Badge>
+                            </div>
+                          </SelectItem>
+                        );
+                      })}
                     </SelectContent>
                   </Select>
                   <FormMessage />
@@ -309,9 +368,45 @@ export function AgentForm({
           </CardContent>
         </Card>
 
+        {/* Cost Summary */}
+        <Card>
+          <CardContent className="pt-6">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Coins className="h-5 w-5 text-yellow-500" />
+                <span className="font-semibold">
+                  {defaultValues ? "Config Change Cost" : "Agent Cost"}
+                </span>
+              </div>
+              <div className="text-right">
+                {defaultValues ? (
+                  <span className={`text-lg font-bold ${costDiff > 0 ? "text-red-500" : costDiff < 0 ? "text-green-500" : "text-muted-foreground"}`}>
+                    {costDiff > 0 ? `+${costDiff}` : costDiff < 0 ? `${costDiff} (refund)` : "No change"}
+                    {costDiff !== 0 && " credits"}
+                  </span>
+                ) : (
+                  <span className={`text-lg font-bold ${totalCost === 0 ? "text-green-500" : "text-yellow-600 dark:text-yellow-400"}`}>
+                    {totalCost === 0 ? "Free" : `${totalCost} credits`}
+                  </span>
+                )}
+                {userCredits != null && (
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Balance: {userCredits.toLocaleString()} credits
+                  </p>
+                )}
+              </div>
+            </div>
+            {!canAfford && (
+              <p className="text-sm text-destructive mt-2">
+                Insufficient credits. You need {costDiff} credits but only have {userCredits?.toLocaleString()}.
+              </p>
+            )}
+          </CardContent>
+        </Card>
+
         {/* Submit */}
         <div className="flex justify-end gap-3">
-          <Button type="submit" size="lg" disabled={isLoading}>
+          <Button type="submit" size="lg" disabled={isLoading || !canAfford}>
             {isLoading ? "Saving..." : submitLabel}
           </Button>
         </div>

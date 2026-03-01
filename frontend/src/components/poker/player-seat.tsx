@@ -146,7 +146,7 @@ export function PlayerSeat({
       {/* Hole cards (visible for current user) */}
       {isCurrentUser && player.holeCards && !player.isFolded && (
         <motion.div
-          className="flex gap-1"
+          className="flex gap-0 -mt-6"
           initial={{ y: 20, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
           transition={{ delay: 0.3 }}

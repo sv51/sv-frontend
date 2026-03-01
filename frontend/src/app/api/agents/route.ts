@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getAuthUserId, unauthorized, badRequest } from "@/lib/api-helpers";
 import { agentConfigSchema } from "@/lib/validators";
+import { calcAgentCost } from "@/lib/constants";
 
 // GET /api/agents — list current user's agents
 export async function GET() {
@@ -27,17 +28,38 @@ export async function POST(request: Request) {
     return badRequest(parsed.error.issues[0]?.message ?? "Invalid input");
   }
 
-  const agent = await prisma.agent.create({
-    data: {
-      userId,
-      name: parsed.data.name,
-      playStyle: parsed.data.playStyle,
-      riskTolerance: parsed.data.riskTolerance,
-      deception: parsed.data.deception,
-      personalityPrompt: parsed.data.personalityPrompt,
-      baseLLM: parsed.data.baseLLM,
-      opponentModelDepth: parsed.data.opponentModelDepth,
-    },
+  // Calculate credit cost
+  const cost = calcAgentCost(parsed.data.baseLLM, parsed.data.opponentModelDepth);
+
+  // Check balance
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { credits: true },
+  });
+  if (!user || user.credits < cost) {
+    return badRequest(
+      `Insufficient credits. This agent costs ${cost} credits but you only have ${user?.credits ?? 0}.`
+    );
+  }
+
+  // Deduct credits and create agent in a transaction
+  const agent = await prisma.$transaction(async (tx) => {
+    await tx.user.update({
+      where: { id: userId },
+      data: { credits: { decrement: cost } },
+    });
+    return tx.agent.create({
+      data: {
+        userId,
+        name: parsed.data.name,
+        playStyle: parsed.data.playStyle,
+        riskTolerance: parsed.data.riskTolerance,
+        deception: parsed.data.deception,
+        personalityPrompt: parsed.data.personalityPrompt,
+        baseLLM: parsed.data.baseLLM,
+        opponentModelDepth: parsed.data.opponentModelDepth,
+      },
+    });
   });
 
   return NextResponse.json(agent, { status: 201 });

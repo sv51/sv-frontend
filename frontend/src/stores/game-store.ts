@@ -29,6 +29,8 @@ interface GameStore {
   addActionLog: (entry: ActionLogEntry) => void;
   playerAction: (seatIndex: number, action: PlayerAction, amount?: number) => void;
   resetHand: () => void;
+  chargeForPrompt: (userId: string) => boolean; // Returns true if charge was successful
+  getPromptCost: (userId: string) => number; // Get current cost for a player
 }
 
 export const useGameStore = create<GameStore>((set) => ({
@@ -144,4 +146,55 @@ export const useGameStore = create<GameStore>((set) => ({
         handResult: null,
       };
     }),
+
+  chargeForPrompt: (userId) => {
+    const state = useGameStore.getState();
+    if (!state.gameState) return false;
+    
+    // Initialize promptCosts if not exists
+    const promptCosts = state.gameState.promptCosts || {};
+    const currentCost = promptCosts[userId] || 10; // Start at 10
+    
+    // Find the player
+    const playerIdx = state.gameState.players.findIndex(p => p.userId === userId);
+    if (playerIdx === -1) return false;
+    
+    const player = state.gameState.players[playerIdx];
+    
+    // Check if player has enough chips
+    if (player.chips < currentCost) {
+      return false; // Charge failed
+    }
+    
+    // Deduct chips from player
+    const updatedPlayers = [...state.gameState.players];
+    updatedPlayers[playerIdx] = {
+      ...player,
+      chips: player.chips - currentCost,
+    };
+    
+    // Update cost for next prompt (double it)
+    const newPromptCosts = {
+      ...promptCosts,
+      [userId]: currentCost * 2,
+    };
+    
+    // Update the game state
+    useGameStore.setState({
+      gameState: {
+        ...state.gameState,
+        players: updatedPlayers,
+        promptCosts: newPromptCosts,
+      },
+    });
+    
+    return true; // Charge succeeded
+  },
+
+  getPromptCost: (userId: string): number => {
+    const state = useGameStore.getState();
+    if (!state.gameState) return 10;
+    const promptCosts = state.gameState.promptCosts || {};
+    return promptCosts[userId] || 10;
+  },
 }));

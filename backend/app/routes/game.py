@@ -87,11 +87,14 @@ def full_turn():
     assembled = orchestrator.assemble_prompt(agent)
     agent_memory = memory_svc.get_or_create(agent_id, game_id)
 
-    # Fetch long-term memory from Supermemory (cross-game opponent notes, learnings)
+    # Fetch long-term memory from Supermemory based on agent's history level
     opponent_ids = [o.get("id", str(o)) for o in game_state.get("opponent_stacks", [])]
     street = game_state.get("round", "preflop")
     board = game_state.get("community_cards", [])
-    long_term_ctx = supermemory.get_decision_context(agent_id, opponent_ids, street, board)
+    long_term_ctx = supermemory.get_decision_context(
+        agent_id, opponent_ids, street, board,
+        history_level=agent.previous_games_history,
+    )
 
     memory_context = agent_memory.build_memory_context(long_term_context=long_term_ctx)
 

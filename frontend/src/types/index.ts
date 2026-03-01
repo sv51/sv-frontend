@@ -10,12 +10,7 @@ export type PlayStyle =
   | "tight-passive"
   | "loose-passive";
 
-export type LLMModel =
-  | "gpt-4o-mini"
-  | "claude-haiku"
-  | "gemma-2b"
-  | "phi-3-mini"
-  | "llama-3.1-8b";
+export type LLMModel = string;
 
 export interface AgentConfig {
   id: string;
@@ -41,6 +36,7 @@ export interface User {
   email: string;
   image: string;
   githubUsername: string;
+  credits: number;
 }
 
 // ---- Leaderboard ----
@@ -121,6 +117,7 @@ export interface GameState {
   activePlayerIndex: number;
   handNumber: number;
   actionLog: ActionLogEntry[];
+  promptCosts?: Record<string, number>; // Track prompt cost per player (userId -> cost)
 }
 
 export interface ActionLogEntry {

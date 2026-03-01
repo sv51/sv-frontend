@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getAuthUserId, unauthorized, notFound, badRequest } from "@/lib/api-helpers";
 import { agentConfigSchema } from "@/lib/validators";
+import { calcAgentCost } from "@/lib/constants";
 
 interface Params {
   params: Promise<{ id: string }>;
@@ -36,17 +37,43 @@ export async function PUT(request: Request, { params }: Params) {
     return badRequest(parsed.error.issues[0]?.message ?? "Invalid input");
   }
 
-  const updated = await prisma.agent.update({
-    where: { id },
-    data: {
-      name: parsed.data.name,
-      playStyle: parsed.data.playStyle,
-      riskTolerance: parsed.data.riskTolerance,
-      deception: parsed.data.deception,
-      personalityPrompt: parsed.data.personalityPrompt,
-      baseLLM: parsed.data.baseLLM,
-      opponentModelDepth: parsed.data.opponentModelDepth,
-    },
+  // Calculate cost difference (refund old, charge new)
+  const oldCost = calcAgentCost(existing.baseLLM, existing.opponentModelDepth);
+  const newCost = calcAgentCost(parsed.data.baseLLM, parsed.data.opponentModelDepth);
+  const diff = newCost - oldCost; // positive = need to pay more, negative = refund
+
+  if (diff > 0) {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { credits: true },
+    });
+    if (!user || user.credits < diff) {
+      return badRequest(
+        `Insufficient credits. This upgrade costs ${diff} more credits but you only have ${user?.credits ?? 0}.`
+      );
+    }
+  }
+
+  // Update agent and adjust credits in a transaction
+  const updated = await prisma.$transaction(async (tx) => {
+    if (diff !== 0) {
+      await tx.user.update({
+        where: { id: userId },
+        data: { credits: { decrement: diff } },
+      });
+    }
+    return tx.agent.update({
+      where: { id },
+      data: {
+        name: parsed.data.name,
+        playStyle: parsed.data.playStyle,
+        riskTolerance: parsed.data.riskTolerance,
+        deception: parsed.data.deception,
+        personalityPrompt: parsed.data.personalityPrompt,
+        baseLLM: parsed.data.baseLLM,
+        opponentModelDepth: parsed.data.opponentModelDepth,
+      },
+    });
   });
 
   return NextResponse.json(updated);
@@ -61,6 +88,18 @@ export async function DELETE(_request: Request, { params }: Params) {
   const existing = await prisma.agent.findFirst({ where: { id, userId } });
   if (!existing) return notFound("Agent not found");
 
-  await prisma.agent.delete({ where: { id } });
+  // Refund the agent's credit cost
+  const refund = calcAgentCost(existing.baseLLM, existing.opponentModelDepth);
+
+  await prisma.$transaction(async (tx) => {
+    if (refund > 0) {
+      await tx.user.update({
+        where: { id: userId },
+        data: { credits: { increment: refund } },
+      });
+    }
+    await tx.agent.delete({ where: { id } });
+  });
+
   return NextResponse.json({ success: true });
 }

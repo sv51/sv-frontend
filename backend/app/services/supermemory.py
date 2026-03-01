@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 
 _BASE_URL = os.getenv("SUPERMEMORY_API_URL", "https://api.supermemory.ai")
 _API_KEY = os.getenv("SUPERMEMORY_API_KEY", "")
+_OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
 
 # Event types
 HAND_SUMMARY = "HAND_SUMMARY"
@@ -206,70 +207,151 @@ def get_decision_context(
     opponent_ids: list[str],
     street: str,
     board: list[str],
+    history_level: int = 0,
 ) -> str:
     """Build a memory context block for injection into the agent's prompt.
 
-    Queries Supermemory for:
-      - Opponent tendencies (per active opponent)
-      - Self-learnings for similar situations
-      - Similar board textures / past results
+    ``history_level`` controls how much data is retrieved from Supermemory:
+      0 — disabled, return immediately
+      1 — minimal: 1 broad query, 2 results
+      2 — moderate: opponent + self-learning queries, 4 results
+      3 — full: opponents + self-learnings + board texture, 10 results
 
-    Returns a formatted string ready to append to the system prompt.
+    The raw snippets are then summarized by GPT-4o mini before injection.
     """
-    if not _is_configured():
+    if history_level <= 0 or not _is_configured():
         return ""
 
     all_snippets: list[dict] = []
     seen: set[str] = set()
 
-    for opp_id in opponent_ids[:3]:
-        results = get_context(
-            agent_id,
-            f"How does {opp_id} play on {street}? Tendencies and patterns.",
-            top_k=2,
-        )
+    def _collect(results: list[dict]) -> None:
         for s in results:
             key = s["content"][:80]
             if key not in seen:
                 seen.add(key)
                 all_snippets.append(s)
 
-    leak_results = get_context(
-        agent_id,
-        f"My leaks and mistakes on {street}. What should I avoid?",
-        top_k=2,
-    )
-    for s in leak_results:
-        key = s["content"][:80]
-        if key not in seen:
-            seen.add(key)
-            all_snippets.append(s)
-
-    if board:
-        board_str = " ".join(board)
-        board_results = get_context(
+    if history_level == 1:
+        _collect(get_context(
             agent_id,
-            f"Past hands with similar board to {board_str}. Lessons learned.",
+            f"Key highlights and lessons from my past poker games on {street}.",
             top_k=2,
-        )
-        for s in board_results:
-            key = s["content"][:80]
-            if key not in seen:
-                seen.add(key)
-                all_snippets.append(s)
+        ))
+
+    elif history_level == 2:
+        for opp_id in opponent_ids[:2]:
+            _collect(get_context(
+                agent_id,
+                f"How does {opp_id} play on {street}? Tendencies and patterns.",
+                top_k=2,
+            ))
+        _collect(get_context(
+            agent_id,
+            f"My leaks and mistakes on {street}. What should I avoid?",
+            top_k=2,
+        ))
+
+    else:
+        for opp_id in opponent_ids[:3]:
+            _collect(get_context(
+                agent_id,
+                f"How does {opp_id} play on {street}? Tendencies and patterns.",
+                top_k=3,
+            ))
+        _collect(get_context(
+            agent_id,
+            f"My leaks and mistakes on {street}. What should I avoid?",
+            top_k=3,
+        ))
+        if board:
+            board_str = " ".join(board)
+            _collect(get_context(
+                agent_id,
+                f"Past hands with similar board to {board_str}. Lessons learned.",
+                top_k=3,
+            ))
 
     all_snippets.sort(key=lambda s: s.get("score", 0), reverse=True)
-    top = all_snippets[:6]
+    max_results = {1: 2, 2: 4, 3: 10}.get(history_level, 6)
+    top = all_snippets[:max_results]
 
     if not top:
         return ""
 
-    lines = ["=== Long-Term Memory ==="]
-    for s in top:
-        tag = s.get("event_type", "NOTE")
-        lines.append(f"[{tag}] {s['content']}")
+    raw_text = "\n".join(
+        f"[{s.get('event_type', 'NOTE')}] {s['content']}" for s in top
+    )
 
-    return "\n".join(lines)
+    summarized = _summarize_with_gpt4o_mini(raw_text, street, history_level)
+    return summarized
+
+
+# ── GPT-4o mini summarization ───────────────────────────────────────────────
+
+
+_SUMMARY_PROMPTS = {
+    1: (
+        "You are a poker assistant. Summarize the following past game notes into "
+        "1-2 short bullet points. Keep only the most actionable insight. "
+        "Be extremely concise (under 80 words)."
+    ),
+    2: (
+        "You are a poker assistant. Summarize the following past game notes into "
+        "3-4 bullet points covering opponent tendencies and your own leaks. "
+        "Be concise but include key patterns (under 150 words)."
+    ),
+    3: (
+        "You are a poker assistant. Summarize the following past game notes into "
+        "a comprehensive briefing. Cover opponent profiles, your known leaks, "
+        "and any relevant board/situation patterns. Be thorough but organized "
+        "(under 300 words)."
+    ),
+}
+
+
+def _summarize_with_gpt4o_mini(raw_text: str, street: str, level: int) -> str:
+    """Call OpenAI GPT-4o mini to condense raw Supermemory snippets.
+
+    Falls back to the raw text (truncated) if the API key is missing or
+    the call fails, so the agent still gets *some* context.
+    """
+    if not _OPENAI_API_KEY:
+        logger.debug("OPENAI_API_KEY not set, returning raw snippets")
+        return f"=== Previous Games Context ===\n{raw_text[:500]}"
+
+    system = _SUMMARY_PROMPTS.get(level, _SUMMARY_PROMPTS[2])
+
+    try:
+        resp = httpx.post(
+            "https://api.openai.com/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {_OPENAI_API_KEY}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "model": "gpt-4o-mini",
+                "messages": [
+                    {"role": "system", "content": system},
+                    {
+                        "role": "user",
+                        "content": (
+                            f"Current street: {street}\n\n"
+                            f"Raw notes from past games:\n{raw_text}"
+                        ),
+                    },
+                ],
+                "temperature": 0.3,
+                "max_tokens": 400,
+            },
+            timeout=15.0,
+        )
+        resp.raise_for_status()
+        summary = resp.json()["choices"][0]["message"]["content"].strip()
+        return f"=== Previous Games Context ===\n{summary}"
+    except Exception as e:
+        logger.warning(f"GPT-4o mini summarization failed: {e}")
+        return f"=== Previous Games Context ===\n{raw_text[:500]}"
 
 
 # ── Post-hand summarization ─────────────────────────────────────────────────
