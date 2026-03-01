@@ -9,6 +9,7 @@ from app.config import (
     PLAY_STYLES,
     FRONTEND_MODELS,
     FRONTEND_MODEL_MAP,
+    HISTORY_COSTS,
     get_enabled_models,
     get_all_models_by_type,
 )
@@ -90,7 +91,7 @@ def get_selectable_models():
     return jsonify({
         "models": FRONTEND_MODELS,
         "historyCosts": {str(k): v for k, v in HISTORY_COSTS.items()},
-        "defaultModel": DEFAULT_MODEL,
+        "defaultModel": DEFAULTS["baseLLM"],
         "defaultHistory": 0,
     })
 

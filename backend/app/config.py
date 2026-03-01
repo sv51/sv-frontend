@@ -64,24 +64,23 @@ PLAY_STYLES = {
     },
 }
 
-# ── Frontend model alias → backend canonical model key ─────────────────────
-# The frontend uses these short keys in the baseLLM select dropdown.
-# Each maps to the real backend model that will be used for inference.
+# ── Frontend model keys → backend canonical model key ──────────────────────
+# The frontend sends these real model names in the baseLLM field.
+# Each maps to itself (identity) so resolve_frontend_model() is a no-op,
+# but the map is kept so VALID_FRONTEND_MODEL_KEYS stays in sync.
 FRONTEND_MODEL_MAP = {
-    "gpt-4o-mini":      "mistral-7b-instruct",
-    "claude-haiku":     "devstral-small-24b",
-    "gemma-2b":         "llama-3.1-8b-instruct",
-    "phi-3-mini":       "qwen3.5-27b",
-    "llama-3.1-8b":     "llama-3.1-8b-instruct",
+    "mistral-7b-instruct":   "mistral-7b-instruct",
+    "llama-3.1-8b-instruct": "llama-3.1-8b-instruct",
+    "devstral-small-24b":    "devstral-small-24b",
+    "qwen3.5-27b":           "qwen3.5-27b",
 }
 
-# Frontend display metadata for each alias (shown in the model picker)
+# Frontend display metadata served by /api/models/selectable
 FRONTEND_MODELS = [
-    {"value": "gpt-4o-mini",  "label": "GPT-4o Mini",     "description": "Fast & capable (OpenAI)"},
-    {"value": "claude-haiku", "label": "Claude Haiku",     "description": "Quick & efficient (Anthropic)"},
-    {"value": "gemma-2b",     "label": "Gemma 2B",         "description": "Lightweight open model (Google)"},
-    {"value": "phi-3-mini",   "label": "Phi-3 Mini",       "description": "Small but mighty (Microsoft)"},
-    {"value": "llama-3.1-8b", "label": "Llama 3.1 8B",     "description": "Open-source powerhouse (Meta)"},
+    {"value": "mistral-7b-instruct",   "label": "Mistral 7B Instruct",   "description": "Fast & capable 7B model (Mistral AI) — Free",           "cost": 0},
+    {"value": "llama-3.1-8b-instruct", "label": "Llama 3.1 8B Instruct", "description": "Compact instruct model with 128K context (Meta)",        "cost": 50},
+    {"value": "devstral-small-24b",    "label": "Devstral Small 24B",    "description": "Agentic coding model with 256K context (Mistral)",       "cost": 100},
+    {"value": "qwen3.5-27b",           "label": "Qwen 3.5 27B",          "description": "Latest 27B with native reasoning (Alibaba)",             "cost": 200},
 ]
 
 # Internal-only model key for the house agent (not user-selectable).
@@ -286,6 +285,9 @@ HISTORY_LEVELS = {
     2: {"label": "Moderate", "description": "Key patterns and opponent notes from past games"},
     3: {"label": "Full", "description": "Comprehensive history including all opponent profiles and board analysis"},
 }
+
+# Credit costs per history level (must match frontend HISTORY_COSTS)
+HISTORY_COSTS: dict[int, int] = {0: 0, 1: 25, 2: 75, 3: 150}
 
 
 # ── Game constants matching frontend ────────────────────────────────────────
