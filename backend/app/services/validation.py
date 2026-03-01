@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from app.config import PLAY_STYLES, VALID_FRONTEND_MODEL_KEYS
+from app.config import HISTORY_LEVELS, PLAY_STYLES, VALID_FRONTEND_MODEL_KEYS
 
 
 class ValidationError(Exception):
@@ -19,7 +19,7 @@ def validate_agent_config(data: dict) -> list[str]:
         personalityPrompt: str, max 500 chars
         baseLLM          : one of the VALID_FRONTEND_MODEL_KEYS
         playStyle        : one of the PLAY_STYLES keys
-        opponentModelDepth: int, 1-5
+        previousGamesHistory: int, 0-3
     """
     errors: list[str] = []
 
@@ -70,12 +70,13 @@ def validate_agent_config(data: dict) -> list[str]:
             valid = ", ".join(PLAY_STYLES.keys())
             errors.append(f"Unknown playStyle '{play_style}'. Available: {valid}")
 
-    # ── opponentModelDepth ──────────────────────────────────────────────────
-    depth = data.get("opponentModelDepth")
-    if depth is not None:
-        if not isinstance(depth, (int, float)):
-            errors.append("'opponentModelDepth' must be a number.")
-        elif not 1 <= depth <= 5:
-            errors.append("'opponentModelDepth' must be between 1 and 5.")
+    # ── previousGamesHistory ────────────────────────────────────────────────
+    history = data.get("previousGamesHistory")
+    if history is not None:
+        if not isinstance(history, (int, float)):
+            errors.append("'previousGamesHistory' must be a number.")
+        elif int(history) not in HISTORY_LEVELS:
+            valid = ", ".join(str(k) for k in sorted(HISTORY_LEVELS))
+            errors.append(f"'previousGamesHistory' must be one of: {valid}")
 
     return errors

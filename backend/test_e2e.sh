@@ -29,7 +29,7 @@ AGENT1=$(curl -s -X POST "$BASE/agents" \
     "riskTolerance": 60,
     "deception": 30,
     "playStyle": "tight-aggressive",
-    "opponentModelDepth": 2,
+    "previousGamesHistory": 2,
     "temperature": 0.7,
     "personalityPrompt": "You are a calculated poker shark. Make precise, mathematical decisions."
   }')
@@ -46,7 +46,7 @@ AGENT2=$(curl -s -X POST "$BASE/agents" \
     "riskTolerance": 80,
     "deception": 70,
     "playStyle": "loose-aggressive",
-    "opponentModelDepth": 1,
+    "previousGamesHistory": 1,
     "temperature": 0.9,
     "personalityPrompt": "You are an aggressive bluffer. Apply maximum pressure at every opportunity."
   }')
