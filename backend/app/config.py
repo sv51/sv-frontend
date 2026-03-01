@@ -68,11 +68,11 @@ PLAY_STYLES = {
 # The frontend uses these short keys in the baseLLM select dropdown.
 # Each maps to the real backend model that will be used for inference.
 FRONTEND_MODEL_MAP = {
-    "gpt-4o-mini":   "mistral-7b-instruct",
-    "claude-haiku":  "devstral-small-24b",
-    "gemma-2b":      "llama-3.1-8b-instruct",
-    "phi-3-mini":    "qwen3.5-27b",
-    "llama-3.1-8b":  "llama-3.1-8b-instruct",
+    "gpt-4o-mini":      "mistral-7b-instruct",
+    "claude-haiku":     "devstral-small-24b",
+    "gemma-2b":         "llama-3.1-8b-instruct",
+    "phi-3-mini":       "qwen3.5-27b",
+    "llama-3.1-8b":     "llama-3.1-8b-instruct",
 }
 
 # Frontend display metadata for each alias (shown in the model picker)
@@ -84,10 +84,29 @@ FRONTEND_MODELS = [
     {"value": "llama-3.1-8b", "label": "Llama 3.1 8B",     "description": "Open-source powerhouse (Meta)"},
 ]
 
+# Internal-only model key for the house agent (not user-selectable).
+# This is the GTO fine-tuned model that plays against users in every room.
+HOUSE_AGENT_MODEL = "poker-qwen3-8b"
+
 VALID_FRONTEND_MODEL_KEYS = set(FRONTEND_MODEL_MAP.keys())
 
 # ── Model Registry ──────────────────────────────────────────────────────────
 SUPPORTED_MODELS = {
+
+    # ── House agent (internal only — NOT user-selectable) ──────────────────
+    "poker-qwen3-8b": {
+        "type": "open_source",
+        "enabled": True,
+        "internal": True,
+        "provider": "huggingface",
+        "hf_repo_id": "smitvasani/poker-qwen3-8b",
+        "display_name": "Poker Qwen3 8B (House Agent)",
+        "parameter_count": "8B",
+        "recommended_gpu": "L4",
+        "max_temperature": 1.0,
+        "context_window": 4096,
+        "description": "Qwen3-8B fine-tuned on PokerBench 560k GTO scenarios. Used as the house agent.",
+    },
 
     # ── Open-source (HuggingFace) — DEFAULT ─────────────────────────────────
     "mistral-7b-instruct": {
