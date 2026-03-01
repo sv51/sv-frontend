@@ -23,10 +23,6 @@ import httpx
 
 logger = logging.getLogger(__name__)
 
-_BASE_URL = os.getenv("SUPERMEMORY_API_URL", "https://api.supermemory.ai")
-_API_KEY = os.getenv("SUPERMEMORY_API_KEY", "")
-_OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
-
 # Event types
 HAND_SUMMARY = "HAND_SUMMARY"
 OPPONENT_NOTE = "OPPONENT_NOTE"
@@ -34,13 +30,25 @@ SELF_LEARNING = "SELF_LEARNING"
 TOURNAMENT_STATE = "TOURNAMENT_STATE"
 
 
+def _base_url() -> str:
+    return os.getenv("SUPERMEMORY_API_URL", "https://api.supermemory.ai")
+
+
+def _api_key() -> str:
+    return os.getenv("SUPERMEMORY_API_KEY", "")
+
+
+def _openai_key() -> str:
+    return os.getenv("OPENAI_API_KEY", "")
+
+
 def _is_configured() -> bool:
-    return bool(_API_KEY)
+    return bool(_api_key())
 
 
 def _headers() -> dict:
     return {
-        "Authorization": f"Bearer {_API_KEY}",
+        "Authorization": f"Bearer {_api_key()}",
         "Content-Type": "application/json",
     }
 
@@ -74,7 +82,7 @@ def write_event(
 
     try:
         resp = httpx.post(
-            f"{_BASE_URL}/v3/documents",
+            f"{_base_url()}/v3/documents",
             headers=_headers(),
             json={
                 "content": content,
@@ -177,7 +185,7 @@ def get_context(
 
     try:
         resp = httpx.post(
-            f"{_BASE_URL}/v4/search",
+            f"{_base_url()}/v4/search",
             headers=_headers(),
             json=body,
             timeout=10.0,
@@ -186,14 +194,25 @@ def get_context(
         data = resp.json()
 
         snippets = []
-        for result in data.get("results", []):
-            mem = result.get("memory") or result.get("chunk") or {}
+        for item in data.get("results", []):
+            # hybrid mode returns "chunk" (str), memories mode returns "memory" (str)
+            content = ""
+            if isinstance(item.get("chunk"), str):
+                content = item["chunk"]
+            elif isinstance(item.get("memory"), str):
+                content = item["memory"]
+            elif isinstance(item.get("chunk"), dict):
+                content = item["chunk"].get("content", "")
+            elif isinstance(item.get("memory"), dict):
+                content = item["memory"].get("content", "")
+
+            meta = item.get("metadata") or {}
             snippets.append({
-                "content": mem.get("content", result.get("content", "")),
-                "score": result.get("score", 0.0),
-                "event_type": (mem.get("metadata") or {}).get("event_type", ""),
-                "game_id": (mem.get("metadata") or {}).get("game_id", ""),
-                "ts": (mem.get("metadata") or {}).get("ts", 0.0),
+                "content": content,
+                "score": item.get("similarity", 0.0),
+                "event_type": meta.get("event_type", ""),
+                "game_id": meta.get("game_id", ""),
+                "ts": meta.get("ts", 0.0),
             })
         return snippets
 
@@ -316,7 +335,8 @@ def _summarize_with_gpt4o_mini(raw_text: str, street: str, level: int) -> str:
     Falls back to the raw text (truncated) if the API key is missing or
     the call fails, so the agent still gets *some* context.
     """
-    if not _OPENAI_API_KEY:
+    openai_key = _openai_key()
+    if not openai_key:
         logger.debug("OPENAI_API_KEY not set, returning raw snippets")
         return f"=== Previous Games Context ===\n{raw_text[:500]}"
 
@@ -326,7 +346,7 @@ def _summarize_with_gpt4o_mini(raw_text: str, street: str, level: int) -> str:
         resp = httpx.post(
             "https://api.openai.com/v1/chat/completions",
             headers={
-                "Authorization": f"Bearer {_OPENAI_API_KEY}",
+                "Authorization": f"Bearer {openai_key}",
                 "Content-Type": "application/json",
             },
             json={
@@ -440,6 +460,6 @@ def status() -> dict:
     """Health check for Supermemory integration."""
     return {
         "configured": _is_configured(),
-        "base_url": _BASE_URL,
-        "has_api_key": bool(_API_KEY),
+        "base_url": _base_url(),
+        "has_api_key": bool(_api_key()),
     }

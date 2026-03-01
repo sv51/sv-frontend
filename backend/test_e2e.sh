@@ -144,4 +144,23 @@ curl -s "$BASE/game/messages/$TABLE_ID" | python3 -m json.tool
 blue "Worker status"
 curl -s "$BASE/game/workers?table_id=$TABLE_ID" | python3 -m json.tool
 
+# ── 10. File logs (game log + prompt log) ──────────────────────────────────
+blue "File logs"
+GAME_LOG=$(ls -t logs/game_*.log 2>/dev/null | head -1)
+PROMPT_LOG=$(ls -t logs/prompts_*.log 2>/dev/null | head -1)
+
+if [ -n "$GAME_LOG" ]; then
+  printf "\n\033[1;33m── Game Log: %s ──\033[0m\n" "$GAME_LOG"
+  cat "$GAME_LOG"
+else
+  red "No game log files found in logs/"
+fi
+
+if [ -n "$PROMPT_LOG" ]; then
+  printf "\n\033[1;33m── Prompt Log: %s (first 200 lines) ──\033[0m\n" "$PROMPT_LOG"
+  head -200 "$PROMPT_LOG"
+else
+  red "No prompt log files found in logs/"
+fi
+
 blue "Done!"

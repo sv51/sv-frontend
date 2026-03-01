@@ -4,7 +4,8 @@ from __future__ import annotations
 Modal worker lifecycle management.
 
 Manages model workers on Modal GPUs. Workers are tracked locally,
-and inference calls are dispatched to the Modal `run_inference` function.
+and inference calls are dispatched directly to the GPU-tier class
+(InferL4, InferA100, etc.) — no intermediate router hop.
 
 Each worker serves a specific model and can handle multiple agent requests.
 Workers are kept warm for the duration of a match to minimize cold-start latency.
@@ -24,6 +25,16 @@ except ImportError:
     pass
 
 FALLBACK_ACTION = '{"action": "call", "amount": null, "reasoning": "Inference unavailable, defaulting to call."}'
+
+GPU_TO_CLS = {
+    "T4": "InferL4",
+    "L4": "InferL4",
+    "A10G": "InferL4",
+    "A100-40GB": "InferA100",
+    "A100": "InferA100",
+    "A100-80GB": "InferA100_80",
+    "H100": "InferH100",
+}
 
 
 class WorkerStatus(Enum):
@@ -124,13 +135,13 @@ def call_inference(worker: ModelWorker, messages: list[dict], temperature: float
     try:
         t0 = time.perf_counter()
 
-        fn = modal.Function.from_name("agent-poker-inference", "run_inference")
-        result = fn.remote(
+        cls_name = GPU_TO_CLS.get(worker.gpu, "InferL4")
+        cls = modal.Cls.from_name("agent-poker-inference", cls_name)
+        result = cls().infer.remote(
             hf_repo_id=worker.hf_repo_id,
             messages=messages,
             temperature=temperature,
             max_tokens=max_tokens,
-            gpu=worker.gpu,
         )
 
         latency_ms = (time.perf_counter() - t0) * 1000

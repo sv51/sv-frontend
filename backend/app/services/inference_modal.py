@@ -1,8 +1,9 @@
 """Modal vLLM inference — HuggingFace models on Modal GPUs.
 
 Models are downloaded once to a persistent Modal Volume, so cold starts
-only pay the download cost the first time. After that, the container
-loads directly from the cached weights.
+only pay the download cost the first time. The LLM engine is loaded once
+per container via @modal.enter(), then reused across all requests — warm
+inference takes ~1-2s instead of ~30s.
 
 Deploy:   cd backend && modal deploy app/services/inference_modal.py
 Warmup:   cd backend && modal run app/services/inference_modal.py::download_models
@@ -15,12 +16,9 @@ MINUTES = 60
 
 app = modal.App("agent-poker-inference")
 
-# Persistent volume for cached model weights — survives container restarts
 model_cache = modal.Volume.from_name("poker-model-cache", create_if_missing=True)
 CACHE_DIR = "/model-cache"
 
-# Models and their GPU requirements.
-# 7-8B models need L4 (24GB) — T4 (16GB) OOMs on float16 weights + KV cache.
 MODELS = {
     "mistralai/Mistral-7B-Instruct-v0.3": "L4",
     "meta-llama/Llama-3.1-8B-Instruct": "L4",
@@ -67,33 +65,11 @@ def download_model(hf_repo_id: str):
     print(f"Done: {hf_repo_id}")
 
 
-# ── Inference functions (one per GPU tier) ───────────────────────────────────
-# Each tier gets its own function so Modal allocates the right GPU.
+# ── Shared inference logic ───────────────────────────────────────────────────
 
-def _run_vllm(hf_repo_id: str, messages: list, temperature: float,
-              max_tokens: int) -> dict:
-    """Shared inference logic used by all GPU-tier functions."""
-    import os
-    os.environ["HF_HOME"] = CACHE_DIR
-    os.environ["HUGGINGFACE_HUB_CACHE"] = CACHE_DIR
-    os.environ.setdefault("VLLM_WORKER_MULTIPROC_METHOD", "spawn")
-
-    from vllm import LLM, SamplingParams
-
-    gpu_mem = 0.90
-    if "70b" in hf_repo_id.lower():
-        gpu_mem = 0.95
-    if "Scout" in hf_repo_id:
-        gpu_mem = 0.95
-
-    llm = LLM(
-        model=hf_repo_id,
-        trust_remote_code=True,
-        max_model_len=2048,
-        gpu_memory_utilization=gpu_mem,
-        enforce_eager=True,
-        download_dir=CACHE_DIR,
-    )
+def _generate(llm, messages: list, temperature: float, max_tokens: int) -> dict:
+    """Run vLLM generation on a pre-loaded LLM engine."""
+    from vllm import SamplingParams
 
     tokenizer = llm.get_tokenizer()
     try:
@@ -131,98 +107,123 @@ def _run_vllm(hf_repo_id: str, messages: list, temperature: float,
     }
 
 
-@app.function(
+# ── GPU-tier inference classes ───────────────────────────────────────────────
+# Each tier is a Modal Cls so @modal.enter() loads the model ONCE per
+# container.  Subsequent requests reuse the warm engine (~1-2s).
+
+_CLS_KWARGS = dict(
     image=vllm_image,
-    gpu="L4",
     volumes={CACHE_DIR: model_cache},
     timeout=5 * MINUTES,
     scaledown_window=10 * MINUTES,
     secrets=[modal.Secret.from_name("agent-poker-keys")],
 )
+
+
+def _load_llm(self):
+    """Container startup hook — shared by all GPU tiers."""
+    import os, threading
+    os.environ["HF_HOME"] = CACHE_DIR
+    os.environ["HUGGINGFACE_HUB_CACHE"] = CACHE_DIR
+    os.environ.setdefault("VLLM_WORKER_MULTIPROC_METHOD", "spawn")
+    self._llm_cache = {}
+    self._lock = threading.Lock()
+
+
+def _infer(self, hf_repo_id: str, messages: list, temperature: float = 0.7,
+           max_tokens: int = 512) -> dict:
+    """Load model on first call (per repo), reuse on subsequent calls."""
+    with self._lock:
+        llm = self._llm_cache.get(hf_repo_id)
+        if llm is None:
+            from vllm import LLM
+            gpu_mem = 0.95 if ("70b" in hf_repo_id.lower() or "Scout" in hf_repo_id) else 0.90
+            llm = LLM(
+                model=hf_repo_id,
+                trust_remote_code=True,
+                max_model_len=2048,
+                gpu_memory_utilization=gpu_mem,
+                enforce_eager=True,
+                download_dir=CACHE_DIR,
+            )
+            self._llm_cache[hf_repo_id] = llm
+    return _generate(llm, messages, temperature, max_tokens)
+
+
+@app.cls(gpu="L4", **_CLS_KWARGS)
 @modal.concurrent(max_inputs=16)
-def infer_l4(hf_repo_id: str, messages: list, temperature: float = 0.7,
-             max_tokens: int = 512) -> dict:
-    """Inference on L4 GPU — 24GB VRAM for 7-8B models."""
-    return _run_vllm(hf_repo_id, messages, temperature, max_tokens)
+class InferL4:
+    """7-8B models on L4 (24 GB VRAM)."""
+    @modal.enter()
+    def startup(self):
+        _load_llm(self)
+
+    @modal.method()
+    def infer(self, hf_repo_id: str, messages: list, temperature: float = 0.7,
+              max_tokens: int = 512) -> dict:
+        return _infer(self, hf_repo_id, messages, temperature, max_tokens)
 
 
-@app.function(
-    image=vllm_image,
-    gpu="A100-40GB",
-    volumes={CACHE_DIR: model_cache},
-    timeout=5 * MINUTES,
-    scaledown_window=10 * MINUTES,
-    secrets=[modal.Secret.from_name("agent-poker-keys")],
-)
+@app.cls(gpu="A100-40GB", **_CLS_KWARGS)
 @modal.concurrent(max_inputs=32)
-def infer_a100(hf_repo_id: str, messages: list, temperature: float = 0.7,
-               max_tokens: int = 512) -> dict:
-    """Inference on A100-40GB (24-32B models)."""
-    return _run_vllm(hf_repo_id, messages, temperature, max_tokens)
+class InferA100:
+    """24-32B models on A100-40GB."""
+    @modal.enter()
+    def startup(self):
+        _load_llm(self)
+
+    @modal.method()
+    def infer(self, hf_repo_id: str, messages: list, temperature: float = 0.7,
+              max_tokens: int = 512) -> dict:
+        return _infer(self, hf_repo_id, messages, temperature, max_tokens)
 
 
-@app.function(
-    image=vllm_image,
-    gpu="A100-80GB",
-    volumes={CACHE_DIR: model_cache},
-    timeout=5 * MINUTES,
-    scaledown_window=10 * MINUTES,
-    secrets=[modal.Secret.from_name("agent-poker-keys")],
-)
+@app.cls(gpu="A100-80GB", **_CLS_KWARGS)
 @modal.concurrent(max_inputs=32)
-def infer_a100_80(hf_repo_id: str, messages: list, temperature: float = 0.7,
-                  max_tokens: int = 512) -> dict:
-    """Inference on A100-80GB (70B models)."""
-    return _run_vllm(hf_repo_id, messages, temperature, max_tokens)
+class InferA100_80:
+    """70B models on A100-80GB."""
+    @modal.enter()
+    def startup(self):
+        _load_llm(self)
+
+    @modal.method()
+    def infer(self, hf_repo_id: str, messages: list, temperature: float = 0.7,
+              max_tokens: int = 512) -> dict:
+        return _infer(self, hf_repo_id, messages, temperature, max_tokens)
 
 
-@app.function(
-    image=vllm_image,
-    gpu="H100",
-    volumes={CACHE_DIR: model_cache},
-    timeout=5 * MINUTES,
-    scaledown_window=10 * MINUTES,
-    secrets=[modal.Secret.from_name("agent-poker-keys")],
-)
+@app.cls(gpu="H100", **_CLS_KWARGS)
 @modal.concurrent(max_inputs=32)
-def infer_h100(hf_repo_id: str, messages: list, temperature: float = 0.7,
-               max_tokens: int = 512) -> dict:
-    """Inference on H100 (MoE / largest models)."""
-    return _run_vllm(hf_repo_id, messages, temperature, max_tokens)
+class InferH100:
+    """MoE / largest models on H100."""
+    @modal.enter()
+    def startup(self):
+        _load_llm(self)
+
+    @modal.method()
+    def infer(self, hf_repo_id: str, messages: list, temperature: float = 0.7,
+              max_tokens: int = 512) -> dict:
+        return _infer(self, hf_repo_id, messages, temperature, max_tokens)
 
 
-# ── Router: picks the right GPU function based on model ──────────────────────
+# ── GPU → class name mapping (used by modal_workers.py) ──────────────────────
 
-GPU_TO_FUNC = {
-    "T4": "infer_l4",
-    "L4": "infer_l4",
-    "A10G": "infer_l4",
-    "A100-40GB": "infer_a100",
-    "A100": "infer_a100",
-    "A100-80GB": "infer_a100_80",
-    "H100": "infer_h100",
+GPU_TO_CLS = {
+    "T4": "InferL4",
+    "L4": "InferL4",
+    "A10G": "InferL4",
+    "A100-40GB": "InferA100",
+    "A100": "InferA100",
+    "A100-80GB": "InferA100_80",
+    "H100": "InferH100",
 }
-
-@app.function(image=vllm_image, timeout=5 * MINUTES,
-              secrets=[modal.Secret.from_name("agent-poker-keys")])
-def run_inference(hf_repo_id: str, messages: list, temperature: float = 0.7,
-                  max_tokens: int = 512, gpu: str = "A100") -> dict:
-    """Router: dispatches to the right GPU-tier function.
-
-    This is the function that modal_workers.py calls via Function.from_name().
-    """
-    gpu_key = gpu if gpu in GPU_TO_FUNC else "A100-40GB"
-    func_name = GPU_TO_FUNC.get(gpu_key, "infer_a100")
-
-    fn = modal.Function.from_name("agent-poker-inference", func_name)
-    return fn.remote(hf_repo_id, messages, temperature, max_tokens)
 
 
 # ── Entrypoints ──────────────────────────────────────────────────────────────
 
 @app.local_entrypoint()
 def main():
-    """Smoke test: send a poker prompt to Mistral 7B on a T4."""
+    """Smoke test: send a poker prompt to Mistral 7B on L4."""
     messages = [
         {
             "role": "system",
@@ -247,7 +248,8 @@ def main():
     ]
 
     print("Calling Mistral 7B on L4...")
-    result = infer_l4.remote(
+    cls = modal.Cls.from_name("agent-poker-inference", "InferL4")
+    result = cls().infer.remote(
         hf_repo_id="mistralai/Mistral-7B-Instruct-v0.3",
         messages=messages,
         temperature=0.7,
