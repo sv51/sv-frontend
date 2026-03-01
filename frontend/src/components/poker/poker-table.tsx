@@ -23,7 +23,7 @@ interface PokerTableProps {
 // Seat positions around an oval table (5 seats)
 // positions are percentages relative to the table container
 const SEAT_POSITIONS: { x: string; y: string }[] = [
-  { x: "50%", y: "88%" },   // Seat 0 — bottom center (user)
+  { x: "50%", y: "82%" },   // Seat 0 — bottom center (user)
   { x: "10%", y: "60%" },   // Seat 1 — left
   { x: "20%", y: "12%" },   // Seat 2 — top-left
   { x: "80%", y: "12%" },   // Seat 3 — top-right

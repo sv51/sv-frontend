@@ -121,6 +121,7 @@ export interface GameState {
   activePlayerIndex: number;
   handNumber: number;
   actionLog: ActionLogEntry[];
+  promptCosts?: Record<string, number>; // Track prompt cost per player (userId -> cost)
 }
 
 export interface ActionLogEntry {

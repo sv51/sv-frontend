@@ -4,8 +4,9 @@ import { useState } from "react";
 import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Send, MessageSquare } from "lucide-react";
+import { Send, MessageSquare, AlertCircle } from "lucide-react";
 import type { PlayerState } from "@/types";
+import { useGameStore } from "@/stores/game-store";
 
 interface GameActionPanelProps {
   currentPlayer: PlayerState | null;
@@ -17,12 +18,22 @@ export function GameActionPanel({
   onAgentPrompt,
 }: GameActionPanelProps) {
   const [agentPrompt, setAgentPrompt] = useState("");
+  const chargeForPrompt = useGameStore((s) => s.chargeForPrompt);
+  const getPromptCost = useGameStore((s) => s.getPromptCost);
+  
+  const promptCost = currentPlayer ? getPromptCost(currentPlayer.userId) : 10;
+  const canAfford = currentPlayer ? currentPlayer.chips >= promptCost : false;
 
   const handlePromptSubmit = () => {
-    if (agentPrompt.trim() && onAgentPrompt) {
-      onAgentPrompt(agentPrompt);
-      setAgentPrompt("");
-    }
+    if (!agentPrompt.trim() || !currentPlayer) return;
+    
+    // Try to charge the player
+    const chargeSuccess = chargeForPrompt(currentPlayer.userId);
+    if (!chargeSuccess) return; // Not enough chips
+    
+    // Send the prompt after successful charge
+    onAgentPrompt?.(agentPrompt);
+    setAgentPrompt("");
   };
 
   return (
@@ -41,10 +52,21 @@ export function GameActionPanel({
       {/* Agent prompt intervention */}
       <Card className="bg-slate-900/80 border-purple-600/30 p-4 flex-1 flex flex-col">
         <div className="mb-3">
-          <p className="text-sm font-bold text-purple-300 flex items-center gap-2">
-            <MessageSquare className="w-4 h-4" />
-            💬 Agent Personality Prompt
-          </p>
+          <div className="flex items-center justify-between mb-2">
+            <p className="text-sm font-bold text-purple-300 flex items-center gap-2">
+              <MessageSquare className="w-4 h-4" />
+              💬 Agent Personality Prompt
+            </p>
+            <span className="text-xs font-semibold text-purple-400 bg-purple-900/40 px-2 py-1 rounded">
+              Cost: {promptCost} 💰
+            </span>
+          </div>
+          {!canAfford && currentPlayer && (
+            <div className="text-xs text-amber-400 flex items-center gap-1.5">
+              <AlertCircle className="w-3 h-3" />
+              Not enough chips ({currentPlayer.chips}/{promptCost})
+            </div>
+          )}
         </div>
 
         <motion.div
@@ -61,10 +83,10 @@ export function GameActionPanel({
           <Button
             onClick={handlePromptSubmit}
             className="w-full gap-2 bg-purple-600 hover:bg-purple-700 text-white font-semibold"
-            disabled={!agentPrompt.trim()}
+            disabled={!agentPrompt.trim() || !canAfford}
           >
             <Send className="w-4 h-4" />
-            Send Personality Prompt
+            Send Prompt ({promptCost} 💰)
           </Button>
         </motion.div>
       </Card>
