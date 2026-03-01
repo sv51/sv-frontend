@@ -14,6 +14,7 @@ that will be sent to Modal (open-source) or an API provider later.
 from app.config import SUPPORTED_MODELS, PLAY_STYLES
 from app.models.agent_config import AgentConfig
 from app.presets.prompts import get_template
+from app.services.table_talk import TABLE_TALK_PROMPT
 
 _agents: dict[str, AgentConfig] = {}
 
@@ -137,6 +138,7 @@ def assemble_prompt(agent: AgentConfig) -> dict:
     sections.append(_build_risk_clause(agent.risk_score))
     sections.append(_build_deception_clause(agent.bluff_frequency))
     sections.append(_build_depth_clause(agent.opponent_model_depth))
+    sections.append(TABLE_TALK_PROMPT)
 
     assembled_prompt = "\n\n".join(sections)
 

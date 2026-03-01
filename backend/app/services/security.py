@@ -52,7 +52,8 @@ def validate_action_schema(action: dict) -> tuple[bool, str]:
 
     # Reject unexpected keys, but allow internal orchestrator metadata
     allowed_keys = {"action_type", "type", "amount", "confidence", "rationale_id",
-                    "action", "reasoning", "parse_ok", "raw", "memory_update"}
+                    "action", "reasoning", "parse_ok", "raw", "memory_update",
+                    "table_talk"}
     unexpected = set(action.keys()) - allowed_keys
     if unexpected:
         return False, f"Unexpected fields in action: {unexpected}. Only strict JSON allowed."
