@@ -5,6 +5,17 @@ from flask import Blueprint, request, jsonify
 from app.models.room import Room, RoomPlayer, _generate_code
 from app.services import orchestrator
 
+
+def _broadcast_room(code: str) -> None:
+    """Broadcast room-updated to all sockets in the room (best-effort)."""
+    try:
+        from app import socketio
+        room = _rooms.get(code.upper())
+        if room:
+            socketio.emit("room-updated", room.to_dict(), room=code)
+    except Exception:
+        pass  # socket broadcast is best-effort
+
 rooms_bp = Blueprint("rooms", __name__)
 
 _rooms: dict[str, Room] = {}
@@ -124,6 +135,7 @@ def join_room(code: str):
     if err:
         return jsonify({"error": err}), 400
 
+    _broadcast_room(code)
     return jsonify({"room": room.to_dict()})
 
 
@@ -143,6 +155,7 @@ def leave_room(code: str):
         del _rooms[code.upper()]
         return jsonify({"message": "Room deleted (empty)."})
 
+    _broadcast_room(code)
     return jsonify({"room": room.to_dict()})
 
 
