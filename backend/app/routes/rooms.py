@@ -32,7 +32,7 @@ def create_room():
     if not agent:
         return jsonify({"error": "Agent not found."}), 404
 
-    code = _generate_code(set(_rooms.keys()))
+    code = data.get("code") or _generate_code(set(_rooms.keys()))
     room = Room(created_by=user_id, code=code)
 
     host = RoomPlayer(

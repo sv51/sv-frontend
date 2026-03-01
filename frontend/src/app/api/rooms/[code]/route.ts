@@ -71,6 +71,59 @@ export async function POST(request: Request, { params }: Params) {
     previousGamesHistory: agent.previousGamesHistory,
   });
 
+  // Ensure room exists in Flask backend (it may have been lost on backend restart)
+  try {
+    await backendFetch(`/rooms/${code}`);
+  } catch {
+    // Room not in backend memory — look it up in Prisma and re-create it
+    const prismaRoom = await prisma.room.findUnique({
+      where: { code },
+      include: {
+        host: { select: { id: true, name: true, image: true } },
+        players: {
+          include: {
+            user: { select: { id: true, name: true, image: true } },
+          },
+          orderBy: { seat: "asc" },
+        },
+      },
+    });
+
+    if (!prismaRoom) return notFound("Room not found in database");
+
+    // Find the host player's agentId from the players list
+    const hostPlayer = prismaRoom.players.find((p) => p.userId === prismaRoom.hostId);
+    const hostAgentId = hostPlayer?.agentId ?? agent.id;
+
+    // Look up the host's agent from the Agent table and sync it
+    const hostAgent = await prisma.agent.findUnique({ where: { id: hostAgentId } });
+    if (hostAgent) {
+      await syncAgentToBackend({
+        id: hostAgent.id,
+        userId: hostAgent.userId,
+        name: hostAgent.name,
+        baseLLM: hostAgent.baseLLM,
+        playStyle: hostAgent.playStyle,
+        riskTolerance: hostAgent.riskTolerance,
+        deception: hostAgent.deception,
+        personalityPrompt: hostAgent.personalityPrompt,
+        previousGamesHistory: hostAgent.previousGamesHistory,
+      });
+    }
+
+    // Re-create room in Flask backend with the same code
+    await backendFetch("/rooms", {
+      method: "POST",
+      body: JSON.stringify({
+        code,
+        agentId: hostAgentId,
+        userId: prismaRoom.hostId,
+        userName: prismaRoom.host?.name ?? "Host",
+        userImage: prismaRoom.host?.image,
+      }),
+    });
+  }
+
   // Join room in Flask backend
   const result = await backendFetch<{ room: Record<string, unknown> }>(`/rooms/${code}/join`, {
     method: "POST",
