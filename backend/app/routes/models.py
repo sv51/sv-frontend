@@ -9,6 +9,8 @@ from app.config import (
     PLAY_STYLES,
     FRONTEND_MODELS,
     FRONTEND_MODEL_MAP,
+    DEPTH_COSTS,
+    DEFAULT_MODEL,
     get_enabled_models,
     get_all_models_by_type,
 )
@@ -72,6 +74,27 @@ def get_frontend_models():
             "resolvedBackendModel": FRONTEND_MODEL_MAP.get(m["value"], m["value"]),
         })
     return jsonify({"models": enriched, "default": DEFAULTS["baseLLM"]})
+
+
+@models_bp.route("/models/selectable", methods=["GET"])
+def get_selectable_models():
+    """Return the selectable models with their credit costs and depth costs.
+
+    This is the single source of truth for the frontend agent form.
+    Response:
+        {
+            models: [{ value, label, description, cost }],
+            depthCosts: { "1": 0, "2": 25, ... },
+            defaultModel: "mistral-7b-instruct",
+            defaultDepth: 1
+        }
+    """
+    return jsonify({
+        "models": FRONTEND_MODELS,
+        "depthCosts": {str(k): v for k, v in DEPTH_COSTS.items()},
+        "defaultModel": DEFAULT_MODEL,
+        "defaultDepth": 1,
+    })
 
 
 @models_bp.route("/models/grouped", methods=["GET"])

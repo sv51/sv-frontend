@@ -60,7 +60,7 @@ export function PokerTable({
             {/* Center content */}
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-4">
               <PotDisplay amount={gameState.pot} />
-              <CommunityCards cards={gameState.communityCards} phase={gameState.phase} />
+              <CommunityCards cards={gameState.communityCards} />
             </div>
           </div>
 

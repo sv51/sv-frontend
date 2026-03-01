@@ -4,6 +4,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { useSession, signOut } from "next-auth/react";
 import { useTheme } from "next-themes";
+import { useEffect } from "react";
 import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -14,11 +15,21 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Moon, Sun, LogOut, User, LayoutDashboard } from "lucide-react";
+import { Moon, Sun, LogOut, User, LayoutDashboard, Coins } from "lucide-react";
+import { useUserStore } from "@/stores/user-store";
 
 export function Navbar() {
   const { data: session } = useSession();
   const { theme, setTheme } = useTheme();
+  const credits = useUserStore((s) => s.credits);
+  const fetchCredits = useUserStore((s) => s.fetchCredits);
+
+  // Fetch credits when user is logged in
+  useEffect(() => {
+    if (session?.user) {
+      fetchCredits();
+    }
+  }, [session?.user, fetchCredits]);
 
   return (
     <header className="sticky top-0 z-50 w-full border-b border-border/40 bg-background/80 backdrop-blur-sm">
@@ -68,6 +79,14 @@ export function Navbar() {
 
         {/* Right side */}
         <div className="flex items-center gap-3">
+          {/* Credits badge */}
+          {session?.user && credits !== null && (
+            <div className="flex items-center gap-1.5 rounded-full bg-yellow-500/10 px-3 py-1.5 text-sm font-semibold text-yellow-600 dark:text-yellow-400 border border-yellow-500/20">
+              <Coins className="h-4 w-4" />
+              <span>{credits.toLocaleString()}</span>
+            </div>
+          )}
+
           {/* Theme toggle */}
           <Button
             variant="ghost"

@@ -17,7 +17,7 @@ export const agentConfigSchema = z.object({
   personalityPrompt: z
     .string()
     .max(500, "Personality prompt must be under 500 characters"),
-  baseLLM: z.enum(["gpt-4o-mini", "claude-haiku", "gemma-2b", "phi-3-mini", "llama-3.1-8b"]),
+  baseLLM: z.string().min(1, "Please select a model"),
   playStyle: z.enum(["tight-aggressive", "loose-aggressive", "tight-passive", "loose-passive"]),
   opponentModelDepth: z
     .number()

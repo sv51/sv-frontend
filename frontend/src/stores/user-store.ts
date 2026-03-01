@@ -4,9 +4,12 @@ import type { AgentConfig } from "@/types";
 interface UserStore {
   selectedAgentId: string | null;
   agents: AgentConfig[];
+  credits: number | null;
   isLoading: boolean;
   setSelectedAgentId: (id: string | null) => void;
   setAgents: (agents: AgentConfig[]) => void;
+  setCredits: (credits: number) => void;
+  fetchCredits: () => Promise<void>;
   fetchAgents: () => Promise<void>;
   addAgent: (agent: AgentConfig) => void;
   createAgent: (data: Omit<AgentConfig, "id" | "userId" | "createdAt" | "updatedAt">) => Promise<AgentConfig>;
@@ -19,9 +22,22 @@ interface UserStore {
 export const useUserStore = create<UserStore>((set, get) => ({
   selectedAgentId: null,
   agents: [],
+  credits: null,
   isLoading: false,
   setSelectedAgentId: (id) => set({ selectedAgentId: id }),
   setAgents: (agents) => set({ agents }),
+  setCredits: (credits) => set({ credits }),
+
+  fetchCredits: async () => {
+    try {
+      const res = await fetch("/api/credits");
+      if (!res.ok) return;
+      const data = await res.json();
+      set({ credits: data.credits });
+    } catch {
+      // ignore
+    }
+  },
 
   fetchAgents: async () => {
     set({ isLoading: true });
@@ -47,6 +63,8 @@ export const useUserStore = create<UserStore>((set, get) => ({
     }
     const agent = await res.json();
     set((state) => ({ agents: [agent, ...state.agents] }));
+    // Refresh credits after spending
+    get().fetchCredits();
     return agent;
   },
 
@@ -64,6 +82,8 @@ export const useUserStore = create<UserStore>((set, get) => ({
     set((state) => ({
       agents: state.agents.map((a) => (a.id === id ? updated : a)),
     }));
+    // Refresh credits after update
+    get().fetchCredits();
     return updated;
   },
 
@@ -77,6 +97,8 @@ export const useUserStore = create<UserStore>((set, get) => ({
       agents: state.agents.filter((a) => a.id !== id),
       selectedAgentId: state.selectedAgentId === id ? null : state.selectedAgentId,
     }));
+    // Refresh credits after refund
+    get().fetchCredits();
   },
 
   // Local-only helpers (kept for backward compat)

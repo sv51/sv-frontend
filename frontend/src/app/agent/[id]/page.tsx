@@ -16,12 +16,15 @@ export default function EditAgentPage() {
   const agents = useUserStore((s) => s.agents);
   const fetchAgents = useUserStore((s) => s.fetchAgents);
   const updateAgentRemote = useUserStore((s) => s.updateAgentRemote);
+  const credits = useUserStore((s) => s.credits);
+  const fetchCredits = useUserStore((s) => s.fetchCredits);
   const [isLoading, setIsLoading] = useState(false);
 
-  // Ensure agents are loaded
+  // Ensure agents and credits are loaded
   useEffect(() => {
     if (agents.length === 0) fetchAgents();
-  }, [agents.length, fetchAgents]);
+    fetchCredits();
+  }, [agents.length, fetchAgents, fetchCredits]);
 
   const agent = agents.find((a) => a.id === agentId);
 
@@ -63,6 +66,7 @@ export default function EditAgentPage() {
           onSubmit={handleSubmit}
           isLoading={isLoading}
           submitLabel="Save Changes"
+          userCredits={credits}
         />
       </div>
     </AuthGuard>
