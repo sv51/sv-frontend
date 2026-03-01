@@ -3,9 +3,8 @@
 import { motion } from "framer-motion";
 import type { PlayerState } from "@/types";
 import { PokerCard } from "./poker-card";
-import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Bot, Flame, Shield, Crown } from "lucide-react";
+import { Bot, Shield, Crown } from "lucide-react";
 
 interface PlayerSeatProps {
   player: PlayerState;
@@ -128,6 +127,27 @@ export function PlayerSeat({
             exit={{ opacity: 0, y: -5 }}
           >
             {player.lastAction === "all-in" ? "🔥 All In!" : player.lastAction}
+          </motion.div>
+        )}
+
+        {/* Thinking indicator */}
+        {player.isThinking && (
+          <motion.div
+            className="text-xs text-purple-400 font-semibold flex items-center gap-1"
+            initial={{ opacity: 0, scale: 0.8 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.8 }}
+          >
+            💭 Thinking...
+            <motion.div
+              className="flex gap-0.5"
+              animate={{ opacity: [0.4, 1, 0.4] }}
+              transition={{ duration: 1.4, repeat: Infinity }}
+            >
+              <span>.</span>
+              <span style={{ animationDelay: "0.2s" }}>.</span>
+              <span style={{ animationDelay: "0.4s" }}>.</span>
+            </motion.div>
           </motion.div>
         )}
 

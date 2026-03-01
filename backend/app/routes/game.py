@@ -104,6 +104,35 @@ def full_turn():
         assembled["assembled_system_prompt"] += "\n\n=== Table Chat ===\n" + "\n".join(msg_lines)
 
     inference_req = build_inference_request(assembled, game_state)
+    
+    # Emit thinking indicator to frontend (before LLM call)
+    try:
+        from flask_socketio import SocketIO
+        from app.sockets.table_namespace import emit_player_thinking
+        from app.routes.tables import get_table_store
+        
+        # Find the room code and seat index for this player
+        table = get_table_store().get(table_id) if table_id else None
+        if table and table.current_hand:
+            # Find player's seat
+            for seat_idx, player in enumerate(table.current_hand.players):
+                if player.player_id == agent_id:
+                    # Find room code from table
+                    from app.sockets.table_namespace import _room_tables
+                    room_code = None
+                    for room, t_id in _room_tables.items():
+                        if t_id == table_id:
+                            room_code = room
+                            break
+                    
+                    if room_code:
+                        # Import the global socketio instance
+                        from app import socketio
+                        emit_player_thinking(socketio, room_code, table_id, seat_idx, agent_id)
+                    break
+    except Exception:
+        # If thinking emission fails, don't block the main flow
+        pass
 
     # Step 2: Call Modal worker
     resolved = agent.resolved_model

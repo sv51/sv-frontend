@@ -16,11 +16,15 @@ Frontend event contract (from use-game-socket.ts):
     room-updated      Room dict (full lobby snapshot, sent on any lobby mutation)
     game-started      GameState (full snapshot when game begins)
     game-state        GameState (full snapshot on join/reconnect)
-    cards-dealt       { seatIndex, cards: [Card, Card] }
-    player-action     { seatIndex, action, amount?, pot, nextActive, playerName }
-    community-reveal  { phase, cards: Card[] }
-    showdown          HandResult
-    round-end         (empty — signals hand over, frontend resets after 5s)
+    game:turn         { seatIndex, player_id, phase }
+    game:player_thinking { seatIndex, player_id }
+    game:player_acted { seatIndex, action, amount?, pot }
+    game:phase_changed { phase }
+    game:community_cards_revealed { phase, cards }
+    game:full_state_sync { gameState }
+    game:hand_result  { winners, losers, potBreakdown }
+    showdown          HandResult (legacy)
+    round-end         (empty — signals hand over)
 
   Legacy events (still emitted for orchestrator / agent callers):
     your_turn         player view for agent turn protocol
@@ -28,6 +32,7 @@ Frontend event contract (from use-game-socket.ts):
     nudge_received    human nudge delivered
 """
 
+import asyncio
 from flask import request as flask_request
 
 from app.engine.frontend_adapter import (
@@ -157,6 +162,7 @@ def register_socket_events(socketio, table_manager):
 
         room_code = data.get("roomCode", "")
         user_id = data.get("userId", "")
+        player_credits = data.get("playerCredits", {})  # { user_id: credits, ... }
         rooms = _get_room_store()
         room = rooms.get(room_code.upper())
         if not room:
@@ -194,13 +200,28 @@ def register_socket_events(socketio, table_manager):
         )
         get_table_store()[table.id] = table
 
+        # Store initial credit balance for each player to calculate deltas later
+        initial_credits = {}
         name_map = {}
         for rp in room.players:
+            # Get starting stack for this player from playerCredits, fallback to STARTING_CHIPS
+            starting_stack = int(player_credits.get(rp.user_id, STARTING_CHIPS))
+            initial_credits[rp.user_id] = starting_stack
+            
             result = table.join(
                 player_id=rp.user_id,
                 player_type="agent",
             )
+            # Override the starting stack with the player's credits
+            if hasattr(table, 'players') and rp.user_id:
+                for p in table.players:
+                    if p.player_id == rp.user_id:
+                        p.stack = starting_stack
+                        break
             name_map[rp.user_id] = rp.agent_name
+        
+        # Store initial credits mapping in table for credit delta calculation
+        table._initial_credits = initial_credits
 
         # Bind room to table
         bind_room_to_table(room_code, table.id, name_map)
@@ -278,7 +299,8 @@ def register_socket_events(socketio, table_manager):
             return
 
         name_map = _name_maps.get(table_id, {})
-
+        
+        # Process all events and emit them to the room
         for event in events:
             etype = event.get("event")
 
@@ -290,7 +312,7 @@ def register_socket_events(socketio, table_manager):
                             next_active = i
                             break
 
-                emit("player-action", {
+                emit("game:player_acted", {
                     "seatIndex": seat_index,
                     "action": action_to_frontend(event.get("action_type", "")),
                     "amount": event.get("amount"),
@@ -300,20 +322,37 @@ def register_socket_events(socketio, table_manager):
                 }, room=room_code)
 
             elif etype == "deal_community":
-                emit("community-reveal", {
+                # Community cards revealed
+                emit("game:community_cards_revealed", {
                     "phase": phase_to_frontend(event.get("phase", "")),
-                    "cards": cards_to_frontend(
-                        hand.community_cards
-                    ),
+                    "cards": cards_to_frontend(hand.community_cards),
                 }, room=room_code)
 
             elif etype == "award_pot":
+                # Pot awards are internal, not shown separately
                 pass
 
             elif etype == "hand_complete":
+                # Hand complete: emit result with chip changes and credit deltas
                 result = build_hand_result(hand, name_map)
-                emit("showdown", result, room=room_code)
-
+                
+                # Calculate credit deltas for each player
+                credit_deltas = {}
+                initial_credits = getattr(table, '_initial_credits', {})
+                for player in hand.players:
+                    initial = initial_credits.get(player.player_id, 0)
+                    delta = player.stack - initial
+                    credit_deltas[player.player_id] = delta
+                
+                # Add credit deltas to result
+                result["creditDeltas"] = credit_deltas
+                emit("game:hand_result", result, room=room_code)
+                
+                # Update initial credits for next hand
+                for player in hand.players:
+                    initial_credits[player.player_id] = player.stack
+                
+                # Finish the hand and emit round-end
                 summary = table.finish_hand()
                 emit("round-end", {}, room=room_code)
 
@@ -457,3 +496,25 @@ def emit_hand_start(socketio_ref, table_id: str, table):
     """Broadcast hand_started to all in the room."""
     from app.engine.state_snapshot import build_public_state
     socketio_ref.emit("hand_started", build_public_state(table), room=table_id)
+
+
+def emit_player_thinking(socketio_ref, room_code: str, table_id: str, seat_index: int, player_id: str):
+    """Emit thinking indicator event when player is about to be asked for action."""
+    # Delay a bit so UI has time to show the bubble
+    socketio_ref.emit("game:player_thinking", {
+        "seatIndex": seat_index,
+        "player_id": player_id,
+    }, room=room_code, skip_sid=True)
+
+
+def emit_phase_changed(socketio_ref, room_code: str, phase: str):
+    """Emit explicit phase transition event."""
+    socketio_ref.emit("game:phase_changed", {
+        "phase": phase_to_frontend(phase),
+    }, room=room_code, skip_sid=True)
+
+
+def emit_full_state_sync(socketio_ref, room_code: str, table, name_map: dict[str, str] | None = None):
+    """Emit full game state snapshot for synchronization."""
+    state = build_frontend_game_state(table, room_code, name_map=name_map)
+    socketio_ref.emit("game:full_state_sync", state, room=room_code, skip_sid=True)

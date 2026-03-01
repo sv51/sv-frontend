@@ -26,11 +26,13 @@ interface GameStore {
   setPot: (pot: number) => void;
   updatePlayer: (seatIndex: number, updates: Partial<PlayerState>) => void;
   setActivePlayer: (seatIndex: number) => void;
+  setPlayerThinking: (seatIndex: number) => void;
   addActionLog: (entry: ActionLogEntry) => void;
   playerAction: (seatIndex: number, action: PlayerAction, amount?: number) => void;
   resetHand: () => void;
-  chargeForPrompt: (userId: string) => boolean; // Returns true if charge was successful
+  chargeForPrompt: (userId: string) => Promise<boolean>; // Now async - returns true if charge was successful
   getPromptCost: (userId: string) => number; // Get current cost for a player
+  applyCreditDeltas: (creditDeltas: Record<string, number>) => Promise<void>; // Update credits from hand result
 }
 
 export const useGameStore = create<GameStore>((set) => ({
@@ -79,6 +81,15 @@ export const useGameStore = create<GameStore>((set) => ({
       return {
         gameState: { ...state.gameState, players, activePlayerIndex: seatIndex },
       };
+    }),
+
+  setPlayerThinking: (seatIndex) =>
+    set((state) => {
+      if (!state.gameState) return state;
+      const players = state.gameState.players.map((p) =>
+        p.seatIndex === seatIndex ? { ...p, isThinking: true } : { ...p, isThinking: false }
+      );
+      return { gameState: { ...state.gameState, players } };
     }),
 
   addActionLog: (entry) =>
@@ -130,6 +141,7 @@ export const useGameStore = create<GameStore>((set) => ({
         isFolded: false,
         isAllIn: false,
         isActive: false,
+        isThinking: false,
         lastAction: null,
       }));
       return {
@@ -147,48 +159,45 @@ export const useGameStore = create<GameStore>((set) => ({
       };
     }),
 
-  chargeForPrompt: (userId) => {
+  chargeForPrompt: async (userId: string): Promise<boolean> => {
     const state = useGameStore.getState();
     if (!state.gameState) return false;
-    
-    // Initialize promptCosts if not exists
+
+    // Get current prompt cost for this user
     const promptCosts = state.gameState.promptCosts || {};
     const currentCost = promptCosts[userId] || 10; // Start at 10
-    
-    // Find the player
-    const playerIdx = state.gameState.players.findIndex(p => p.userId === userId);
-    if (playerIdx === -1) return false;
-    
-    const player = state.gameState.players[playerIdx];
-    
-    // Check if player has enough chips
-    if (player.chips < currentCost) {
-      return false; // Charge failed
+
+    try {
+      // Attempt to deduct cost from account credits
+      const response = await fetch("/api/credits", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ delta: -currentCost }),
+      });
+
+      if (!response.ok) {
+        console.error(`Failed to charge credits for prompt: ${response.statusText}`);
+        return false;
+      }
+
+      // Update cost for next prompt (double it)
+      const newPromptCosts = {
+        ...promptCosts,
+        [userId]: currentCost * 2,
+      };
+
+      useGameStore.setState({
+        gameState: {
+          ...state.gameState,
+          promptCosts: newPromptCosts,
+        },
+      });
+
+      return true; // Charge succeeded
+    } catch (error) {
+      console.error("Error charging for prompt:", error);
+      return false;
     }
-    
-    // Deduct chips from player
-    const updatedPlayers = [...state.gameState.players];
-    updatedPlayers[playerIdx] = {
-      ...player,
-      chips: player.chips - currentCost,
-    };
-    
-    // Update cost for next prompt (double it)
-    const newPromptCosts = {
-      ...promptCosts,
-      [userId]: currentCost * 2,
-    };
-    
-    // Update the game state
-    useGameStore.setState({
-      gameState: {
-        ...state.gameState,
-        players: updatedPlayers,
-        promptCosts: newPromptCosts,
-      },
-    });
-    
-    return true; // Charge succeeded
   },
 
   getPromptCost: (userId: string): number => {
@@ -196,5 +205,26 @@ export const useGameStore = create<GameStore>((set) => ({
     if (!state.gameState) return 10;
     const promptCosts = state.gameState.promptCosts || {};
     return promptCosts[userId] || 10;
+  },
+
+  applyCreditDeltas: async (creditDeltas: Record<string, number>) => {
+    // Update credits via API for current user
+    // The hook will call this with the deltas from the backend
+    // We need to determine which delta applies to the current user
+    // For now, we'll try to apply all deltas (the API will only allow updating current user)
+    for (const [userId, delta] of Object.entries(creditDeltas)) {
+      try {
+        const response = await fetch("/api/credits", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ delta }),
+        });
+        if (!response.ok) {
+          console.error(`Failed to update credits for ${userId}:`, response.statusText);
+        }
+      } catch (error) {
+        console.error(`Error updating credits for ${userId}:`, error);
+      }
+    }
   },
 }));

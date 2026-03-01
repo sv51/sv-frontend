@@ -21,11 +21,13 @@ export function useGameSocket({ roomCode, userId, onRoomUpdated }: UseGameSocket
     setPot,
     updatePlayer,
     setActivePlayer,
+    setPlayerThinking,
     addActionLog,
     playerAction,
     setHandResult,
     setConnected,
     resetHand,
+    applyCreditDeltas,
   } = useGameStore();
 
   // Keep callback ref stable
@@ -75,7 +77,7 @@ export function useGameSocket({ roomCode, userId, onRoomUpdated }: UseGameSocket
 
     // Player took an action
     socket.on(
-      "player-action",
+      "game:player_acted",
       (data: { seatIndex: number; action: PlayerAction; amount?: number; pot: number; nextActive: number; playerName?: string }) => {
         playerAction(data.seatIndex, data.action, data.amount);
         setPot(data.pot);
@@ -89,14 +91,44 @@ export function useGameSocket({ roomCode, userId, onRoomUpdated }: UseGameSocket
       }
     );
 
+    // Player is thinking (before they take an action)
+    socket.on("game:player_thinking", (data: { seatIndex: number; player_id: string }) => {
+      console.log("💭 Player thinking:", data);
+      setPlayerThinking(data.seatIndex);
+    });
+
+    // Phase changed
+    socket.on("game:phase_changed", (data: { phase: GameState["phase"] }) => {
+      console.log("📍 Phase changed:", data);
+      setPhase(data.phase);
+    });
+
     // Community cards revealed (flop/turn/river)
-    socket.on("community-reveal", (data: { phase: GameState["phase"]; cards: Card[] }) => {
+    socket.on("game:community_cards_revealed", (data: { phase: GameState["phase"]; cards: Card[] }) => {
       console.log("🌊 Community cards revealed:", data);
       setPhase(data.phase);
       setCommunityCards(data.cards);
     });
 
-    // Showdown
+    // Full state sync (for recovery)
+    socket.on("game:full_state_sync", (state: GameState) => {
+      console.log("🔄 Full state sync:", state);
+      setGameState(state);
+    });
+
+    // Hand result with chip changes
+    socket.on("game:hand_result", (result: HandResult) => {
+      console.log("🏆 Hand result:", result);
+      setPhase("showdown");
+      setHandResult(result);
+      
+      // Update credits if credit deltas are provided
+      if (result.creditDeltas) {
+        applyCreditDeltas(result.creditDeltas);
+      }
+    });
+
+    // Legacy: Showdown (fallback)
     socket.on("showdown", (result: HandResult) => {
       console.log("🏆 Showdown:", result);
       setPhase("showdown");
@@ -125,8 +157,12 @@ export function useGameSocket({ roomCode, userId, onRoomUpdated }: UseGameSocket
       socket.off("game-started");
       socket.off("game-state");
       socket.off("cards-dealt");
-      socket.off("player-action");
-      socket.off("community-reveal");
+      socket.off("game:player_acted");
+      socket.off("game:player_thinking");
+      socket.off("game:phase_changed");
+      socket.off("game:community_cards_revealed");
+      socket.off("game:full_state_sync");
+      socket.off("game:hand_result");
       socket.off("showdown");
       socket.off("round-end");
       socket.off("error");

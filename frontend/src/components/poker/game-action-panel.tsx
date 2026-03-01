@@ -7,6 +7,7 @@ import { Card } from "@/components/ui/card";
 import { Send, MessageSquare, AlertCircle } from "lucide-react";
 import type { PlayerState } from "@/types";
 import { useGameStore } from "@/stores/game-store";
+import { useUserStore } from "@/stores/user-store";
 
 interface GameActionPanelProps {
   currentPlayer: PlayerState | null;
@@ -20,16 +21,21 @@ export function GameActionPanel({
   const [agentPrompt, setAgentPrompt] = useState("");
   const chargeForPrompt = useGameStore((s) => s.chargeForPrompt);
   const getPromptCost = useGameStore((s) => s.getPromptCost);
+  const credits = useUserStore((s) => s.credits);
+  const fetchCredits = useUserStore((s) => s.fetchCredits);
   
   const promptCost = currentPlayer ? getPromptCost(currentPlayer.userId) : 10;
-  const canAfford = currentPlayer ? currentPlayer.chips >= promptCost : false;
+  const canAfford = credits !== null ? credits >= promptCost : false;
 
-  const handlePromptSubmit = () => {
+  const handlePromptSubmit = async () => {
     if (!agentPrompt.trim() || !currentPlayer) return;
     
-    // Try to charge the player
-    const chargeSuccess = chargeForPrompt(currentPlayer.userId);
-    if (!chargeSuccess) return; // Not enough chips
+    // Try to charge the player from their account credits
+    const chargeSuccess = await chargeForPrompt(currentPlayer.userId);
+    if (!chargeSuccess) return; // Not enough credits
+    
+    // Refresh credits from server to show updated balance
+    await fetchCredits();
     
     // Send the prompt after successful charge
     onAgentPrompt?.(agentPrompt);
@@ -44,7 +50,7 @@ export function GameActionPanel({
           <p className="text-xs text-slate-400 mb-1">Current Player</p>
           <p className="text-sm font-bold text-yellow-300">{currentPlayer.agentName}</p>
           <div className="text-xs text-slate-400 mt-1">
-            💰 Chips: ${currentPlayer.chips}
+            💰 Credits: {credits !== null ? credits.toLocaleString() : "—"}
           </div>
         </Card>
       )}
@@ -61,10 +67,10 @@ export function GameActionPanel({
               Cost: {promptCost} 💰
             </span>
           </div>
-          {!canAfford && currentPlayer && (
+          {!canAfford && (
             <div className="text-xs text-amber-400 flex items-center gap-1.5">
               <AlertCircle className="w-3 h-3" />
-              Not enough chips ({currentPlayer.chips}/{promptCost})
+              Not enough credits ({credits !== null ? credits : 0}/{promptCost})
             </div>
           )}
         </div>

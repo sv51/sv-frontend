@@ -103,6 +103,7 @@ export interface PlayerState {
   isSmallBlind: boolean;
   isBigBlind: boolean;
   isActive: boolean; // currently their turn
+  isThinking: boolean; // Currently thinking/deciding action
   lastAction: PlayerAction | null;
 }
 
@@ -139,6 +140,7 @@ export interface HandResult {
     handRank: string;
     chipChange: number;
   }[];
+  creditDeltas?: Record<string, number>; // { userId: creditDelta, ... }
 }
 
 // ---- User Stats ----
