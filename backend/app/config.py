@@ -84,22 +84,6 @@ FRONTEND_MODELS = [
     {"value": "llama-3.1-8b", "label": "Llama 3.1 8B",     "description": "Open-source powerhouse (Meta)"},
 ]
 
-<<<<<<< Updated upstream
-=======
-# History costs (credit cost per previous-games-history level 0–3)
-# Levels for previousGamesHistory:
-#   0 — disabled (no Supermemory retrieval)
-#   1 — minimal: 1 query, 2 results, brief context
-#   2 — moderate: 2 queries, 4 results
-#   3 — full: all queries (opponents, self-learnings, board), 10+ results
-HISTORY_COSTS = {
-    0: 0,
-    1: 25,
-    2: 75,
-    3: 150,
-}
-
->>>>>>> Stashed changes
 # Internal-only model key for the house agent (not user-selectable).
 # This is the GTO fine-tuned model that plays against users in every room.
 HOUSE_AGENT_MODEL = "poker-qwen3-8b"

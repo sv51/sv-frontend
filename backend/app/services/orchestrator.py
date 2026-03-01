@@ -5,11 +5,7 @@ Core orchestration service.
 
 Manages agent configurations in memory and assembles final prompts
 by merging personality prompt + play style + risk calibration +
-<<<<<<< Updated upstream
 deception/bluff guidance.
-=======
-deception/bluff guidance + previous games history retrieval depth.
->>>>>>> Stashed changes
 
 Models are not called here — this service only *prepares* the payload
 that will be sent to Modal (open-source) or an API provider later.
@@ -98,7 +94,6 @@ def _build_deception_clause(bluff_freq: float) -> str:
 
 
 def _build_history_clause(level: int) -> str:
-<<<<<<< Updated upstream
     """Translate previousGamesHistory level (0-3) into prompt guidance."""
     if level <= 0:
         return "You have no memory of previous games. Treat every hand fresh."
@@ -112,36 +107,13 @@ def _build_history_clause(level: int) -> str:
     return (
         "You have comprehensive memory of previous games: opponent profiles, "
         "board patterns, and strategic learnings. Use all of it aggressively."
-=======
-    """Translate previous games history level (0-3) to prompt guidance."""
-    if level <= 0:
-        return "Do not reference any past games. Focus entirely on the current hand."
-    if level <= 1:
-        return (
-            "You have minimal recall of previous games. If brief context is available, "
-            "use it to inform basic reads on opponents."
-        )
-    if level <= 2:
-        return (
-            "You have moderate recall of previous games. Use available history to track "
-            "opponent tendencies and adjust your play accordingly."
-        )
-    return (
-        "You have deep recall of previous games, including opponent patterns, your own "
-        "past learnings, and board texture history. Leverage all of this to make elite "
-        "strategy adjustments and exploit known weaknesses."
->>>>>>> Stashed changes
     )
 
 
 def assemble_prompt(agent: AgentConfig) -> dict:
     """
     Build the final assembled prompt from personality prompt, play style,
-<<<<<<< Updated upstream
     risk calibration, and deception guidance.
-=======
-    risk calibration, deception, and previous games history retrieval.
->>>>>>> Stashed changes
     Returns the full config payload ready for dispatch to Modal or an API provider.
     """
     sections: list[str] = []
@@ -160,10 +132,7 @@ def assemble_prompt(agent: AgentConfig) -> dict:
     sections.append(_build_risk_clause(agent.risk_score))
     sections.append(_build_deception_clause(agent.bluff_frequency))
     sections.append(_build_history_clause(agent.previous_games_history))
-<<<<<<< Updated upstream
     sections.append(TABLE_TALK_PROMPT)
-=======
->>>>>>> Stashed changes
 
     assembled_prompt = "\n\n".join(sections)
 
