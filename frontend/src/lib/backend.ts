@@ -21,8 +21,12 @@ export async function backendFetch<T = unknown>(
   });
 
   if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error(body.error ?? `Backend error: ${res.status}`);
+    const body = await res.json().catch(() => ({})) as { error?: string; errors?: string[] };
+    const message =
+      body.error ??
+      (Array.isArray(body.errors) ? body.errors.join("; ") : null) ??
+      `Backend error: ${res.status}`;
+    throw new Error(message);
   }
 
   return res.json() as Promise<T>;

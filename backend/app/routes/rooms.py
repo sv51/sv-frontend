@@ -49,6 +49,43 @@ def create_room():
     return jsonify({"code": code, "room": room.to_dict()}), 201
 
 
+@rooms_bp.route("/rooms/restore", methods=["POST"])
+def restore_room():
+    """Recreate a room with a specific code (e.g. after backend restart). Used when join returns 404 but room exists in DB."""
+    data = request.get_json(silent=True) or {}
+    code = (data.get("code") or "").strip().upper()
+    user_id = data.get("userId", "")
+    user_name = data.get("userName", "Host")
+    user_image = data.get("userImage")
+    agent_id = data.get("agentId")
+
+    if not code or len(code) < 4:
+        return jsonify({"error": "Valid room code is required."}), 400
+    if not agent_id:
+        return jsonify({"error": "agentId is required."}), 400
+
+    agent = orchestrator.get_agent(agent_id)
+    if not agent:
+        return jsonify({"error": "Agent not found. Sync the host's agent first."}), 404
+
+    if code in _rooms:
+        return jsonify({"code": code, "room": _rooms[code].to_dict()}), 200
+
+    room = Room(created_by=user_id, code=code)
+    host = RoomPlayer(
+        user_id=user_id,
+        user_name=user_name,
+        agent_id=agent_id,
+        agent_name=agent.name,
+        user_image=user_image,
+        is_host=True,
+    )
+    room.add_player(host)
+    _rooms[code] = room
+
+    return jsonify({"code": code, "room": room.to_dict()}), 201
+
+
 @rooms_bp.route("/rooms/<code>", methods=["GET"])
 def get_room(code: str):
     room = _rooms.get(code.upper())
