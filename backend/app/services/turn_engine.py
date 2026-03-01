@@ -55,8 +55,8 @@ from app.services import logging_service
 logger = logging.getLogger(__name__)
 
 # ── Timeout configuration ───────────────────────────────────────────────────
-FIRST_TURN_TIMEOUT_SECS = 90   # 1.5 minutes for the first turn (cold-start)
-TURN_TIMEOUT_SECS = 30         # 30 seconds for subsequent turns
+FIRST_TURN_TIMEOUT_SECS = 20   # 20 seconds for all turns
+TURN_TIMEOUT_SECS = 20         # 20 seconds for all turns
 DEFAULT_TIMEOUT_ACTION = {"type": "call"}  # fallback when timeout fires
 
 
