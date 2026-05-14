@@ -512,6 +512,34 @@ def bind_room_to_table(room_code: str, table_id: str, name_map: dict[str, str] |
         _name_maps[table_id] = name_map
 
 
+def get_room_code_for_table(table_id: str) -> str | None:
+    """Return the socket room code associated with a table id."""
+    for room_code, bound_table_id in _room_tables.items():
+        if bound_table_id == table_id:
+            return room_code
+    return None
+
+
+def emit_table_talk(
+    socketio_ref,
+    *,
+    room_code: str,
+    agent_id: str,
+    agent_name: str,
+    message: str,
+    action: str,
+    timestamp: str,
+):
+    """Broadcast an agent's filtered table talk to clients in the room."""
+    socketio_ref.emit("table-talk", {
+        "agentId": agent_id,
+        "agentName": agent_name,
+        "message": message,
+        "action": action,
+        "timestamp": timestamp,
+    }, room=room_code)
+
+
 def emit_game_started(socketio_ref, room_code: str, table, name_map: dict[str, str] | None = None):
     """Send per-player game-started events so each player sees their own hole cards."""
     # Build a set of sids in this room with their user_ids

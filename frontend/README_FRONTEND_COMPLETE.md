@@ -60,7 +60,7 @@ frontend/
 │   └── schema.prisma                      ← Database models
 │
 ├── .env.local                             ← Local secrets (NOT committed)
-├── .env.local.example                     ← Example template (for team)
+├── .env.example                           ← Example template (for team)
 ├── POKER_UI_GUIDE.md                      ← Component documentation
 ├── NEXT_STEPS.md                          ← What to do next
 └── package.json                           ← Dependencies
@@ -113,7 +113,7 @@ frontend/
 ### **Real-Time Game Loop**
 
 ```
-Server → "gameUpdated" → useGameSocket hook
+Server → Socket.IO game events → useGameSocket hook
          ↓
       setGameState() in Zustand
          ↓
@@ -270,18 +270,13 @@ Before going live, test:
 |------|---------|
 | **POKER_UI_GUIDE.md** | Detailed component prop documentation |
 | **NEXT_STEPS.md** | Action items for team (auth, DB, WebSocket) |
-| **example-game-integration.tsx** | Copy-paste example of game room page |
 | **This file** | Architecture overview |
 
 ---
 
-## 🎯 What's NOT Done (Backend Work)
+## Current Backend Coverage
 
-❌ Game logic engine (evaluating hands, determining turns)
-❌ WebSocket server implementation (Socket.io backend)
-❌ AI agent decision-making (LLM integration)
-❌ Room/lobby management (creating rooms, joining)
-❌ Blinds/ante management
+The Flask backend now provides the game engine, room/lobby management, Socket.IO server, agent turn loop, Modal-backed inference with fallback actions, blinds, hand evaluation, and hand progression. Remaining frontend-facing gaps are mostly deeper E2E coverage, production persistence for live backend room/table state, and polish around manual overrides/spectator flows.
 ❌ Matchmaking system
 ❌ Leaderboard database queries
 ❌ Agent stats tracking

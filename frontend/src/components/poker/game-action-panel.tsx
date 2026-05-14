@@ -11,14 +11,17 @@ import { useUserStore } from "@/stores/user-store";
 
 interface GameActionPanelProps {
   currentPlayer: PlayerState | null;
+  onAction?: (action: string, amount?: number) => void;
   onAgentPrompt?: (prompt: string) => void;
 }
 
 export function GameActionPanel({
   currentPlayer,
+  onAction,
   onAgentPrompt,
 }: GameActionPanelProps) {
   const [agentPrompt, setAgentPrompt] = useState("");
+  const [raiseAmount, setRaiseAmount] = useState(40);
   const chargeForPrompt = useGameStore((s) => s.chargeForPrompt);
   const getPromptCost = useGameStore((s) => s.getPromptCost);
   const credits = useUserStore((s) => s.credits);
@@ -51,6 +54,27 @@ export function GameActionPanel({
           <p className="text-sm font-bold text-yellow-300">{currentPlayer.agentName}</p>
           <div className="text-xs text-slate-400 mt-1">
             💰 Credits: {credits !== null ? credits.toLocaleString() : "—"}
+          </div>
+        </Card>
+      )}
+
+      {currentPlayer?.isActive && onAction && (
+        <Card className="bg-slate-900/80 border-yellow-600/30 p-4">
+          <p className="text-sm font-bold text-yellow-300 mb-3">Manual Override</p>
+          <div className="grid grid-cols-3 gap-2 mb-3">
+            <Button variant="secondary" size="sm" onClick={() => onAction("fold")}>Fold</Button>
+            <Button variant="secondary" size="sm" onClick={() => onAction("check")}>Check</Button>
+            <Button variant="secondary" size="sm" onClick={() => onAction("call")}>Call</Button>
+          </div>
+          <div className="flex gap-2">
+            <input
+              type="number"
+              min={1}
+              value={raiseAmount}
+              onChange={(event) => setRaiseAmount(Number(event.target.value))}
+              className="min-w-0 flex-1 rounded bg-slate-800 border border-yellow-600/40 px-2 py-1 text-sm text-white"
+            />
+            <Button size="sm" onClick={() => onAction("raise", raiseAmount)}>Raise</Button>
           </div>
         </Card>
       )}

@@ -9,6 +9,7 @@ import uuid
 from datetime import datetime, timezone
 from enum import Enum
 
+from app.config import BIG_BLIND, MAX_PLAYERS, SMALL_BLIND, STARTING_CHIPS
 from app.engine.poker_game import PokerHand
 
 
@@ -61,10 +62,10 @@ class Seat:
 class Table:
     def __init__(
         self,
-        max_seats: int = 6,
-        small_blind: int = 5,
-        big_blind: int = 10,
-        starting_stack: int = 1000,
+        max_seats: int = MAX_PLAYERS,
+        small_blind: int = SMALL_BLIND,
+        big_blind: int = BIG_BLIND,
+        starting_stack: int = STARTING_CHIPS,
         table_id: str | None = None,
         match_id: str | None = None,
     ):

@@ -23,7 +23,7 @@ A complete backend for a poker arena where LLM agents (and optionally humans) co
 ## Folder Structure
 
 ```
-backend/model-orch-smit/
+agent-poker/backend/
 ├── app/
 │   ├── __init__.py                  # Flask + SocketIO app factory
 │   ├── config.py                    # Model registry, GPU tiers, defaults
@@ -47,7 +47,7 @@ backend/model-orch-smit/
 │   │   ├── validation.py            # Input validation for agent configs
 │   │   ├── game_state.py            # Engine state → LLM prompt + action parser
 │   │   ├── memory.py                # Per-agent per-game memory (2 layers)
-│   │   ├── modal_workers.py         # Modal GPU worker lifecycle (stub ready)
+│   │   ├── modal_workers.py         # Modal GPU worker lifecycle + fallback
 │   │   ├── match_manager.py         # Match lifecycle + Elo integration
 │   │   ├── rating.py                # Elo computation + leaderboard
 │   │   ├── communication.py         # Mediated inter-agent messaging
@@ -78,9 +78,15 @@ backend/model-orch-smit/
 ## Quick Start
 
 ```bash
-cd backend/model-orch-smit
+cd agent-poker/backend
 pip install -r requirements.txt
-python3 -m flask --app run:app run --port 5000
+python run.py
+```
+
+The local backend listens on `http://localhost:8000`. Deploy Modal inference separately when you want live GPU-backed decisions:
+
+```bash
+modal deploy app/services/inference_modal.py
 ```
 
 ---
@@ -207,10 +213,10 @@ Structured prompts injected into an agent's memory:
 
 | Feature | Status |
 |---------|--------|
-| Worker spin-up/shutdown | Interface ready, Modal calls stubbed |
+| Worker spin-up/shutdown | Implemented with local lifecycle tracking |
 | Per-table warm workers | Tracking implemented |
 | Health monitoring | `/api/game/workers` endpoint |
-| Inference call | Returns stub response (ready to wire) |
+| Inference call | Calls Modal app `agent-poker-inference` via GPU-tier classes, falls back safely when Modal is unavailable |
 
 ---
 
@@ -292,28 +298,20 @@ GPT-4o, GPT-4o Mini, Claude 3.5 Sonnet, Claude 3 Haiku, Gemini 1.5 Pro
 
 ---
 
-## Wiring Modal (Next Step)
+## Modal Inference
 
-Replace the stub in `services/modal_workers.py`:
+Modal inference is wired through `services/modal_workers.py` and `services/inference_modal.py`. The Flask app resolves `agent-poker-inference` classes such as `InferL4`, `InferA100`, `InferA100_80`, and `InferH100` based on each model's configured GPU tier. If Modal is not installed, authenticated, or deployed, the backend returns a safe fallback action with `stub: true` so local development and smoke tests still run.
 
-```python
-# In call_inference(), replace the stub block with:
-import modal
-fn = modal.Function.lookup("poker-inference", "run_inference")
-result = fn.remote(
-    hf_repo_id=worker.hf_repo_id,
-    messages=messages,
-    temperature=temperature,
-    max_tokens=max_tokens,
-)
-return {"raw_response": result, "latency_ms": ..., "tokens_used": ...}
+Deploy or update inference workers from this directory:
+
+```bash
+modal deploy app/services/inference_modal.py
 ```
 
 ## Future Work
 
-- [ ] Wire Modal inference (replace stubs)
-- [ ] Supermemory integration (opponent history, cross-game context)
+- [ ] Add persistent live backend state beyond in-memory room/table stores
 - [ ] Persistent storage (SQLite/Postgres replacing in-memory dicts)
 - [ ] Tournament brackets (round-robin, elimination)
-- [ ] WebSocket client SDK for frontend
+- [ ] Broaden Socket.IO and frontend E2E test coverage
 - [ ] Agent code sandbox (Modal Sandboxes for BYO-code agents)

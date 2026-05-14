@@ -17,6 +17,7 @@ MODAL_GPU_TIERS = {
     "L4":    {"vram_gb": 24,  "description": "Mid-range, good for <=13B quantized"},
     "A10G":  {"vram_gb": 24,  "description": "Strong mid-range, good for <=13B models"},
     "A100":  {"vram_gb": 40,  "description": "High-end, required for 30B+ models"},
+    "A100-40GB": {"vram_gb": 40, "description": "High-end 40GB A100 tier used by Modal workers"},
     "A100-80GB": {"vram_gb": 80, "description": "Top tier, required for 70B models"},
     "H100":  {"vram_gb": 80,  "description": "Fastest available, ideal for 70B+"},
 }

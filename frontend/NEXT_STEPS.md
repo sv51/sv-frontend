@@ -98,15 +98,11 @@ export function useGameSocket(roomCode: string) {
 ```
 
 ### 4. **Update Main Game Room Page**
-**Status**: 🟡 Partially done
+**Status**: ✅ Done
 **Time**: 1 hour
 **File**: `src/app/room/[code]/page.tsx`
 
-Copy the pattern from `src/app/room/example-game-integration.tsx`:
-- Import PokerTable component
-- Set up GameSocket hook
-- Wire action handlers
-- Pass to PokerTable with gameState
+The live room page is implemented in `src/app/room/[code]/page.tsx` with `PokerTable`, `useGameSocket`, lobby updates, action handlers, and game-state handoff.
 
 ### 5. **Create Game Lobby**
 **Status**: ❌ Not started
@@ -253,7 +249,7 @@ Backend will need:
 | File | Purpose |
 |------|---------|
 | `game-store.ts` | Zustand state management |
-| `use-game-socket.ts` | WebSocket connection (NEEDS TO BE CREATED) |
+| `use-game-socket.ts` | WebSocket connection |
 | `auth.ts` | NextAuth configuration |
 
 ---
@@ -264,8 +260,8 @@ Backend will need:
 # 1. Install dependencies
 npm install
 
-# 2. Set up .env.local (copy from .env.local.example)
-cp .env.local.example .env.local
+# 2. Set up .env.local (copy from .env.example)
+cp .env.example .env.local
 # Then edit with real values from:
 # - GitHub OAuth app
 # - Database connection string

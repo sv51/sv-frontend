@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getAuthUserId, unauthorized, badRequest } from "@/lib/api-helpers";
 import { agentConfigSchema } from "@/lib/validators";
@@ -43,7 +44,7 @@ export async function POST(request: Request) {
   }
 
   // Deduct credits and create agent in a transaction
-  const agent = await prisma.$transaction(async (tx) => {
+  const agent = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     await tx.user.update({
       where: { id: userId },
       data: { credits: { decrement: cost } },

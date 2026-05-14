@@ -112,6 +112,7 @@ class AgentConfig:
             "baseLLM": self.base_llm,
             "playStyle": self.play_style,
             "previousGamesHistory": self.previous_games_history,
+            "temperature": self.temperature,
             "createdAt": self.created_at,
             "updatedAt": self.updated_at,
         }

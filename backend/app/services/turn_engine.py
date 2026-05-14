@@ -96,7 +96,14 @@ def run_turn_loop(
     turn_count = 0
     MAX_TURNS = 100  # Safety limit to prevent infinite loops
 
-    while not hand.is_hand_over and turn_count < MAX_TURNS:
+    while turn_count < MAX_TURNS:
+        hand = table.current_hand
+        if not hand:
+            logger.info("[TURN-LOOP] No active hand for room=%s — stopping", room_code)
+            break
+        if hand.is_hand_over:
+            break
+
         current = hand.current_player
         if not current:
             logger.info("[TURN-LOOP] No current player — hand phase=%s", hand.phase.value)
@@ -140,6 +147,8 @@ def run_turn_loop(
         logger.info("[TURN-LOOP]   → Action: %s", action)
 
         # Apply the action to the engine
+        table_talk = action.pop("_table_talk", None)
+        agent_name = action.pop("_agent_name", name_map.get(player_id, player_id[:8]))
         try:
             events = hand.apply_action(player_id, action)
         except ValueError as e:
@@ -153,10 +162,22 @@ def run_turn_loop(
                 break
 
         # Emit events to all clients
-        _process_events(
+        hand_completed = _process_events(
             socketio_ref, room_code, table, hand, events,
             seat_index, player_id, name_map,
         )
+
+        if table_talk:
+            _emit_table_talk(
+                socketio_ref, room_code, table_id, player_id, agent_name,
+                table_talk, action.get("type", "fold"),
+            )
+
+        if hand_completed:
+            if _start_next_hand(socketio_ref, room_code, table, name_map):
+                hand = table.current_hand
+                continue
+            break
 
         # Brief pause between turns for UI readability
         socketio_ref.sleep(0.5)
@@ -483,6 +504,9 @@ def _execute_single_turn(
     engine_action = {"type": action_type.replace("-", "_")}
     if parsed.get("amount") is not None:
         engine_action["amount"] = parsed["amount"]
+    if filtered_talk:
+        engine_action["_table_talk"] = filtered_talk
+        engine_action["_agent_name"] = agent.name
 
     return engine_action
 
@@ -500,6 +524,7 @@ def _process_events(
     name_map: dict[str, str],
 ):
     """Process engine events and emit them to the frontend via Socket.IO."""
+    hand_completed = False
     for event in events:
         etype = event.get("event")
 
@@ -541,6 +566,7 @@ def _process_events(
             logger.info("[EVENTS] award_pot player=%s amount=%s", event.get("player_id"), event.get("amount"))
 
         elif etype == "hand_complete":
+            hand_completed = True
             result = build_hand_result(hand, name_map)
 
             # Calculate credit deltas
@@ -570,6 +596,62 @@ def _process_events(
             socketio_ref.emit("round-end", {}, room=room_code)
 
             logger.info("[EVENTS] round-end emitted for room=%s", room_code)
+
+    return hand_completed
+
+
+def _emit_table_talk(
+    socketio_ref,
+    room_code: str,
+    table_id: str,
+    player_id: str,
+    agent_name: str,
+    message: str,
+    action_type: str,
+):
+    try:
+        msg = communication.send_message(
+            game_id=table_id,
+            sender_id=player_id,
+            content=message,
+            phase="on_your_turn",
+            recipient_id=None,
+            current_hand_number=0,
+        )
+        timestamp = msg.get("timestamp", "") if isinstance(msg, dict) else ""
+        from app.sockets.table_namespace import emit_table_talk
+        emit_table_talk(
+            socketio_ref,
+            room_code=room_code,
+            agent_id=player_id,
+            agent_name=agent_name,
+            message=message,
+            action=action_type,
+            timestamp=timestamp,
+        )
+    except Exception:
+        logger.debug("[EVENTS] Failed to emit table talk", exc_info=True)
+
+
+def _start_next_hand(socketio_ref, room_code: str, table, name_map: dict[str, str]) -> bool:
+    """Start and broadcast the next hand after the result modal has had time to show."""
+    if table.status.value == "finished":
+        return False
+
+    socketio_ref.sleep(5.0)
+    result = table.start_hand()
+    if isinstance(result, str):
+        logger.info("[TURN-LOOP] No next hand for room=%s: %s", room_code, result)
+        return False
+
+    next_hand, _events = result
+    logger.info("[TURN-LOOP] Next hand started: hand_id=%s room=%s", next_hand.hand_id, room_code)
+    try:
+        from app.sockets.table_namespace import emit_game_started
+        emit_game_started(socketio_ref, room_code, table, name_map)
+    except Exception:
+        logger.debug("[TURN-LOOP] Failed to emit next-hand state", exc_info=True)
+    return True
 
 
 # ── Helpers ─────────────────────────────────────────────────────────────────

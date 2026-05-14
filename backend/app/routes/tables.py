@@ -6,6 +6,7 @@ from app.engine.table import Table
 from app.engine.state_snapshot import build_public_state, build_player_view
 from app.engine import hand_history
 from app.services import file_logger
+from app.config import BIG_BLIND, MAX_PLAYERS, SMALL_BLIND, STARTING_CHIPS
 
 tables_bp = Blueprint("tables", __name__)
 
@@ -21,10 +22,10 @@ def _get_table(table_id: str):
 def create_table():
     data = request.get_json(silent=True) or {}
     table = Table(
-        max_seats=data.get("max_seats", 6),
-        small_blind=data.get("small_blind", 5),
-        big_blind=data.get("big_blind", 10),
-        starting_stack=data.get("starting_stack", 1000),
+        max_seats=data.get("max_seats", MAX_PLAYERS),
+        small_blind=data.get("small_blind", SMALL_BLIND),
+        big_blind=data.get("big_blind", BIG_BLIND),
+        starting_stack=data.get("starting_stack", STARTING_CHIPS),
         match_id=data.get("match_id"),
     )
     if data.get("seed_base"):

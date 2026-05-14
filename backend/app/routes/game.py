@@ -116,8 +116,7 @@ def full_turn():
     
     # Emit thinking indicator to frontend (before LLM call)
     try:
-        from flask_socketio import SocketIO
-        from app.sockets.table_namespace import emit_player_thinking
+        from app.sockets.table_namespace import emit_player_thinking, get_room_code_for_table
         from app.routes.tables import get_table_store
         
         # Find the room code and seat index for this player
@@ -126,13 +125,7 @@ def full_turn():
             # Find player's seat
             for seat_idx, player in enumerate(table.current_hand.players):
                 if player.player_id == agent_id:
-                    # Find room code from table
-                    from app.sockets.table_namespace import _room_tables
-                    room_code = None
-                    for room, t_id in _room_tables.items():
-                        if t_id == table_id:
-                            room_code = room
-                            break
+                    room_code = get_room_code_for_table(table_id)
                     
                     if room_code:
                         # Import the global socketio instance
@@ -210,13 +203,18 @@ def full_turn():
         )
         if isinstance(msg, dict):
             from app import socketio
-            socketio.emit("table-talk", {
-                "agentId": agent_id,
-                "agentName": agent.name,
-                "message": filtered_talk,
-                "action": parsed.get("action", "fold"),
-                "timestamp": msg.get("timestamp", ""),
-            }, room=table_id)
+            from app.sockets.table_namespace import emit_table_talk, get_room_code_for_table
+            room_code = get_room_code_for_table(table_id) if table_id else None
+            if room_code:
+                emit_table_talk(
+                    socketio,
+                    room_code=room_code,
+                    agent_id=agent_id,
+                    agent_name=agent.name,
+                    message=filtered_talk,
+                    action=parsed.get("action", "fold"),
+                    timestamp=msg.get("timestamp", ""),
+                )
 
     # File log: turn result
     file_logger.log_turn_result(

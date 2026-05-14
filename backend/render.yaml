@@ -3,7 +3,7 @@ services:
     name: agent-poker-backend
     runtime: python
     rootDir: backend
-    buildCommand: pip install -r requirements.txt && python -m modal deploy app/services/inference_modal.py
+    buildCommand: pip install -r requirements.txt
     startCommand: gunicorn --worker-class eventlet -w 1 --bind 0.0.0.0:$PORT run:app
     envVars:
       - key: PYTHON_VERSION
@@ -18,4 +18,6 @@ services:
         sync: false
       - key: MODAL_TOKEN_SECRET
         sync: false
+      - key: RENDER
+        value: true
     healthCheckPath: /api/health

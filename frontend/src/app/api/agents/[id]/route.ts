@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getAuthUserId, unauthorized, notFound, badRequest } from "@/lib/api-helpers";
 import { agentConfigSchema } from "@/lib/validators";
@@ -55,7 +56,7 @@ export async function PUT(request: Request, { params }: Params) {
   }
 
   // Update agent and adjust credits in a transaction
-  const updated = await prisma.$transaction(async (tx) => {
+  const updated = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     if (diff !== 0) {
       await tx.user.update({
         where: { id: userId },
@@ -91,7 +92,7 @@ export async function DELETE(_request: Request, { params }: Params) {
   // Refund the agent's credit cost
   const refund = calcAgentCost(existing.baseLLM, existing.previousGamesHistory);
 
-  await prisma.$transaction(async (tx) => {
+  await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     if (refund > 0) {
       await tx.user.update({
         where: { id: userId },

@@ -48,7 +48,7 @@ model Agent {
 model Room {
   id        String   @id @default(cuid())
   code      String   @unique
-  status    String   @default("waiting") // waiting | playing | finished
+  status    String   @default("waiting") // waiting | in-progress | finished
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

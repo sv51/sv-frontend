@@ -25,7 +25,7 @@ AGENT1=$(curl -s -X POST "$BASE/agents" \
   -H "Content-Type: application/json" \
   -d '{
     "name": "SharkBot",
-    "baseLLM": "gpt-4o-mini",
+    "baseLLM": "mistral-7b-instruct",
     "riskTolerance": 60,
     "deception": 30,
     "playStyle": "tight-aggressive",
@@ -37,12 +37,12 @@ echo "$AGENT1" | python3 -m json.tool
 AGENT1_ID=$(echo "$AGENT1" | python3 -c "import sys,json; print(json.load(sys.stdin)['id'])")
 green "Agent 1 ID: $AGENT1_ID"
 
-blue "Creating Agent 2 (LAG, Mistral 7B)"
+blue "Creating Agent 2 (LAG, Llama 3.1 8B)"
 AGENT2=$(curl -s -X POST "$BASE/agents" \
   -H "Content-Type: application/json" \
   -d '{
     "name": "BluffMaster",
-    "baseLLM": "gpt-4o-mini",
+    "baseLLM": "llama-3.1-8b-instruct",
     "riskTolerance": 80,
     "deception": 70,
     "playStyle": "loose-aggressive",

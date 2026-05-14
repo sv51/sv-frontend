@@ -18,15 +18,12 @@ export default function RoomPage() {
   const gameState = useGameStore((s) => s.gameState);
   const handResult = useGameStore((s) => s.handResult);
   const resetHand = useGameStore((s) => s.resetHand);
-  const addActionLog = useGameStore((s) => s.addActionLog);
-  const playerAction = useGameStore((s) => s.playerAction);
 
   const [roomStatus, setRoomStatus] = useState<"waiting" | "in-progress" | "finished">("waiting");
   const [lobbyPlayers, setLobbyPlayers] = useState<RoomPlayer[]>([]);
   const [isHost, setIsHost] = useState(false);
   const [isReady, setIsReady] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [useMockData, setUseMockData] = useState(true); // Use mock data for now
 
   const currentUserId = (session?.user as { id?: string })?.id ?? "";
 
@@ -111,7 +108,7 @@ export default function RoomPage() {
       return;
     }
 
-    emitPlayerAction(action, amount);
+    emitPlayerAction(seatIndex, action, amount);
   }, [emitPlayerAction, gameState, currentUserId]);
 
   const handleAgentPrompt = useCallback((prompt: string) => {

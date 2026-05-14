@@ -22,6 +22,7 @@ export interface AgentConfig {
   baseLLM: LLMModel;
   playStyle: PlayStyle;
   previousGamesHistory: number; // 0–3
+  temperature?: number;
   createdAt: string;
   updatedAt: string;
 }

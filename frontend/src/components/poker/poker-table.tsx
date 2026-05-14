@@ -88,6 +88,7 @@ export function PokerTable({
           <Card className="shrink-0 p-4">
             <GameActionPanel
               currentPlayer={gameState.players.find(p => p.userId === currentUserId) || null}
+              onAction={onAction}
               onAgentPrompt={onAgentPrompt}
             />
           </Card>

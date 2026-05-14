@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useCallback } from "react";
+import { useEffect, useRef, useCallback, useState } from "react";
 import { getSocket, connectSocket, disconnectSocket } from "@/lib/socket";
 import { useGameStore } from "@/stores/game-store";
 import type { GameState, Card, PlayerAction, HandResult, Room } from "@/types";
@@ -13,7 +13,7 @@ interface UseGameSocketOptions {
 }
 
 export function useGameSocket({ roomCode, userId, onRoomUpdated }: UseGameSocketOptions) {
-  const socketRef = useRef(getSocket());
+  const [socket] = useState(() => getSocket());
   const {
     setGameState,
     setPhase,
@@ -26,57 +26,71 @@ export function useGameSocket({ roomCode, userId, onRoomUpdated }: UseGameSocket
     playerAction,
     setHandResult,
     setConnected,
-    resetHand,
     applyCreditDeltas,
   } = useGameStore();
 
   // Keep callback ref stable
   const onRoomUpdatedRef = useRef(onRoomUpdated);
-  onRoomUpdatedRef.current = onRoomUpdated;
+  useEffect(() => {
+    onRoomUpdatedRef.current = onRoomUpdated;
+  }, [onRoomUpdated]);
 
   useEffect(() => {
     if (!roomCode || !userId) return;
 
-    const socket = connectSocket();
-    socketRef.current = socket;
+    const connectedSocket = socket;
 
-    socket.on("connect", () => {
+    const handleConnect = () => {
       console.log("✅ Socket connected");
       setConnected(true);
-      socket.emit("join-room", { roomCode, userId });
-    });
+      connectedSocket.emit("join-room", { roomCode, userId });
+    };
 
-    socket.on("disconnect", () => {
+    connectedSocket.on("connect", handleConnect);
+    if (connectedSocket.connected) {
+      handleConnect();
+    } else {
+      connectSocket();
+    }
+
+    connectedSocket.on("disconnect", () => {
       setConnected(false);
     });
 
     // ── Lobby events ─────────────────────────────────────────────
 
-    socket.on("room-updated", (room: Room) => {
+    connectedSocket.on("room-updated", (room: Room) => {
       onRoomUpdatedRef.current?.(room);
     });
 
     // ── Game events ──────────────────────────────────────────────
 
     // Full game state snapshot (on game start or reconnect)
-    socket.on("game-started", (state: GameState) => {
+    connectedSocket.on("game-started", (state: GameState) => {
       console.log("🎮 Game started:", state);
       setGameState(state);
+      fetch(`/api/rooms/${roomCode}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "start" }),
+      }).catch(() => {
+        // Live Flask state is authoritative; Prisma status is best-effort.
+      });
     });
 
-    socket.on("game-state", (state: GameState) => {
+    connectedSocket.on("game-state", (state: GameState) => {
       console.log("📊 Game state updated:", state);
       setGameState(state);
     });
 
     // Cards dealt to players
-    socket.on("cards-dealt", (data: { seatIndex: number; cards: [Card, Card] }) => {
+    connectedSocket.on("cards-dealt", (data: { seatIndex: number; cards: [Card, Card] }) => {
       console.log("🃏 Cards dealt:", data);
       updatePlayer(data.seatIndex, { holeCards: data.cards });
     });
 
     // Player took an action
-    socket.on(
+    connectedSocket.on(
       "game:player_acted",
       (data: { seatIndex: number; action: PlayerAction; amount?: number; pot: number; nextActive: number; playerName?: string }) => {
         playerAction(data.seatIndex, data.action, data.amount);
@@ -91,33 +105,44 @@ export function useGameSocket({ roomCode, userId, onRoomUpdated }: UseGameSocket
       }
     );
 
+    connectedSocket.on(
+      "table-talk",
+      (data: { agentName: string; message: string; action?: string; timestamp?: string }) => {
+        addActionLog({
+          playerName: data.agentName,
+          action: data.action ? `${data.action}: "${data.message}"` : data.message,
+          timestamp: data.timestamp || new Date().toISOString(),
+        });
+      }
+    );
+
     // Player is thinking (before they take an action)
-    socket.on("game:player_thinking", (data: { seatIndex: number; player_id: string }) => {
+    connectedSocket.on("game:player_thinking", (data: { seatIndex: number; player_id: string }) => {
       console.log("💭 Player thinking:", data);
       setPlayerThinking(data.seatIndex);
     });
 
     // Phase changed
-    socket.on("game:phase_changed", (data: { phase: GameState["phase"] }) => {
+    connectedSocket.on("game:phase_changed", (data: { phase: GameState["phase"] }) => {
       console.log("📍 Phase changed:", data);
       setPhase(data.phase);
     });
 
     // Community cards revealed (flop/turn/river)
-    socket.on("game:community_cards_revealed", (data: { phase: GameState["phase"]; cards: Card[] }) => {
+    connectedSocket.on("game:community_cards_revealed", (data: { phase: GameState["phase"]; cards: Card[] }) => {
       console.log("🌊 Community cards revealed:", data);
       setPhase(data.phase);
       setCommunityCards(data.cards);
     });
 
     // Full state sync (for recovery)
-    socket.on("game:full_state_sync", (state: GameState) => {
+    connectedSocket.on("game:full_state_sync", (state: GameState) => {
       console.log("🔄 Full state sync:", state);
       setGameState(state);
     });
 
     // Hand result with chip changes
-    socket.on("game:hand_result", (result: HandResult) => {
+    connectedSocket.on("game:hand_result", (result: HandResult) => {
       console.log("🏆 Hand result:", result);
       setPhase("showdown");
       setHandResult(result);
@@ -129,73 +154,88 @@ export function useGameSocket({ roomCode, userId, onRoomUpdated }: UseGameSocket
     });
 
     // Legacy: Showdown (fallback)
-    socket.on("showdown", (result: HandResult) => {
+    connectedSocket.on("showdown", (result: HandResult) => {
       console.log("🏆 Showdown:", result);
       setPhase("showdown");
       setHandResult(result);
     });
 
     // New round
-    socket.on("round-end", () => {
-      console.log("🔄 Round ended, resetting...");
-      // Give time for result modal, then reset
-      setTimeout(() => {
-        resetHand();
-      }, 5000);
+    connectedSocket.on("round-end", () => {
+      console.log("🔄 Round ended.");
+      // The backend starts and broadcasts the next hand; avoid local-only resets.
     });
 
     // Error from backend
-    socket.on("error", (data: { message: string }) => {
+    connectedSocket.on("error", (data: { message: string }) => {
       console.error("[Socket] Error from server:", data.message);
     });
 
     return () => {
-      socket.emit("leave-room", { roomCode });
-      socket.off("connect");
-      socket.off("disconnect");
-      socket.off("room-updated");
-      socket.off("game-started");
-      socket.off("game-state");
-      socket.off("cards-dealt");
-      socket.off("game:player_acted");
-      socket.off("game:player_thinking");
-      socket.off("game:phase_changed");
-      socket.off("game:community_cards_revealed");
-      socket.off("game:full_state_sync");
-      socket.off("game:hand_result");
-      socket.off("showdown");
-      socket.off("round-end");
-      socket.off("error");
+      connectedSocket.emit("leave-room", { roomCode });
+      connectedSocket.off("connect", handleConnect);
+      connectedSocket.off("disconnect");
+      connectedSocket.off("room-updated");
+      connectedSocket.off("game-started");
+      connectedSocket.off("game-state");
+      connectedSocket.off("cards-dealt");
+      connectedSocket.off("game:player_acted");
+      connectedSocket.off("table-talk");
+      connectedSocket.off("game:player_thinking");
+      connectedSocket.off("game:phase_changed");
+      connectedSocket.off("game:community_cards_revealed");
+      connectedSocket.off("game:full_state_sync");
+      connectedSocket.off("game:hand_result");
+      connectedSocket.off("showdown");
+      connectedSocket.off("round-end");
+      connectedSocket.off("error");
       disconnectSocket();
     };
-  }, [roomCode, userId]);
+  }, [
+    addActionLog,
+    applyCreditDeltas,
+    playerAction,
+    roomCode,
+    setActivePlayer,
+    setCommunityCards,
+    setConnected,
+    setGameState,
+    setHandResult,
+    setPhase,
+    setPlayerThinking,
+    setPot,
+    socket,
+    updatePlayer,
+    userId,
+  ]);
 
   // ── Actions the UI can emit ────────────────────────────────────
 
   const emitToggleReady = useCallback(() => {
     if (!roomCode || !userId) return;
-    socketRef.current.emit("toggle-ready", { roomCode, userId });
-  }, [roomCode, userId]);
+    socket.emit("toggle-ready", { roomCode, userId });
+  }, [roomCode, socket, userId]);
 
   const emitStartGame = useCallback(() => {
     if (!roomCode || !userId) return;
-    socketRef.current.emit("start-game", { roomCode, userId });
-  }, [roomCode, userId]);
+    socket.emit("start-game", { roomCode, userId });
+  }, [roomCode, socket, userId]);
 
   const emitPlayerAction = useCallback(
-    (action: string, amount?: number) => {
+    (seatIndex: number, action: string, amount?: number) => {
       if (!roomCode) return;
-      socketRef.current.emit("player-action", {
+      socket.emit("player-action", {
         roomCode,
+        seatIndex,
         action,
         amount,
       });
     },
-    [roomCode]
+    [roomCode, socket]
   );
 
   return {
-    socket: socketRef.current,
+    socket,
     emitToggleReady,
     emitStartGame,
     emitPlayerAction,

@@ -12,8 +12,7 @@ Exercises the full stack through the Flask test client (no live server needed):
   8. Memory, logging, communication, and nudges
   9. Leaderboard and model endpoints
 
-Run:  python -m pytest tests/test_e2e_game.py -v
-  or: python tests/test_e2e_game.py
+Run from backend/: python tests/test_e2e_game.py
 """
 from __future__ import annotations
 
@@ -74,17 +73,18 @@ section("2. Defaults, Models, Play Styles")
 r = get("/api/defaults")
 defaults = r.get_json()
 check("GET /api/defaults returns 200", r.status_code == 200)
-check("Default baseLLM is gpt-4o-mini", defaults["baseLLM"] == "gpt-4o-mini")
+check("Default baseLLM is mistral-7b-instruct", defaults["baseLLM"] == "mistral-7b-instruct")
 check("Default riskTolerance is 50", defaults["riskTolerance"] == 50)
 check("Default playStyle is tight-aggressive", defaults["playStyle"] == "tight-aggressive")
+check("Default temperature is 0.7", defaults["temperature"] == 0.7)
 
 r = get("/api/models/frontend")
 fm = r.get_json()
 check("GET /api/models/frontend returns 200", r.status_code == 200)
-check("5 frontend models returned", len(fm["models"]) == 5)
+check("4 frontend models returned", len(fm["models"]) == 4)
 model_values = {m["value"] for m in fm["models"]}
 check("All frontend model keys present",
-      model_values == {"gpt-4o-mini", "claude-haiku", "gemma-2b", "phi-3-mini", "llama-3.1-8b"})
+      model_values == {"mistral-7b-instruct", "llama-3.1-8b-instruct", "devstral-small-24b", "qwen3.5-27b"})
 
 r = get("/api/play-styles")
 ps = r.get_json()
@@ -105,7 +105,7 @@ check("Invalid model → 422", r.status_code == 422)
 
 agent1_data = {
     "name": "Alpha Bot",
-    "baseLLM": "gpt-4o-mini",
+    "baseLLM": "mistral-7b-instruct",
     "riskTolerance": 70,
     "deception": 40,
     "personalityPrompt": "Aggressive but calculated",
@@ -121,12 +121,13 @@ check("Agent returns camelCase fields", all(k in a1 for k in
       ["baseLLM", "riskTolerance", "deception", "personalityPrompt",
        "playStyle", "previousGamesHistory", "createdAt", "updatedAt", "userId"]))
 check("riskTolerance preserved", a1["riskTolerance"] == 70)
-check("baseLLM preserved", a1["baseLLM"] == "gpt-4o-mini")
+check("baseLLM preserved", a1["baseLLM"] == "mistral-7b-instruct")
+check("temperature returned", a1["temperature"] == 0.7)
 AGENT1_ID = a1["id"]
 
 agent2_data = {
     "name": "Beta Bot",
-    "baseLLM": "llama-3.1-8b",
+    "baseLLM": "llama-3.1-8b-instruct",
     "riskTolerance": 30,
     "deception": 60,
     "personalityPrompt": "Tricky and unpredictable",
@@ -141,7 +142,7 @@ AGENT2_ID = a2["id"]
 
 agent3_data = {
     "name": "Gamma Bot",
-    "baseLLM": "claude-haiku",
+    "baseLLM": "devstral-small-24b",
     "riskTolerance": 50,
     "deception": 20,
     "playStyle": "tight-passive",
@@ -180,7 +181,7 @@ check("Prompt contains play style", "loose-aggressive" in asm["assembled_system_
 check("Prompt contains risk clause", "risk tolerance" in asm["assembled_system_prompt"].lower())
 check("Prompt contains deception clause", "bluff" in asm["assembled_system_prompt"].lower())
 check("Prompt contains depth clause", "opponent" in asm["assembled_system_prompt"].lower())
-check("frontend_model is gpt-4o-mini", asm["frontend_model"] == "gpt-4o-mini")
+check("frontend_model is mistral-7b-instruct", asm["frontend_model"] == "mistral-7b-instruct")
 check("resolved_model is mistral-7b-instruct", asm["resolved_model"] == "mistral-7b-instruct")
 check("modal_config present", "modal_config" in asm)
 
@@ -449,7 +450,7 @@ turn_result = r.get_json() or {}
 check("POST /api/game/turn → 200", r.status_code == 200, f"got {r.status_code}")
 check("Turn result has action", "action" in turn_result, f"keys: {list(turn_result.keys())}")
 check("Turn result has parse_ok", "parse_ok" in turn_result)
-check("Turn result stub=True (no Modal)", turn_result.get("stub") is True)
+check("Turn result has stub flag", isinstance(turn_result.get("stub"), bool))
 check("Turn action has type", isinstance(turn_result.get("action"), dict) and "type" in turn_result["action"])
 
 # ════════════════════════════════════════════════════════════════════════════

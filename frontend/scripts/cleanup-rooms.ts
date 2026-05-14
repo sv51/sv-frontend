@@ -56,7 +56,7 @@ async function cleanupRooms() {
     },
   });
   if (staleRooms.count > 0) {
-    console.log(`Deleted ${staleRooms.count} stale waiting room(s) (idle > 1h).`);
+    console.log(`Deleted ${staleRooms.count} stale waiting room(s) (idle > 15m).`);
   }
 
   const total = emptyRooms.length + finishedRooms.count + staleRooms.count;

@@ -1,17 +1,8 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getAuthUserId, unauthorized, badRequest } from "@/lib/api-helpers";
-import { ROOM_CODE_LENGTH, MAX_PLAYERS, STARTING_CHIPS } from "@/lib/constants";
+import { STARTING_CHIPS } from "@/lib/constants";
 import { backendFetch, syncAgentToBackend } from "@/lib/backend";
-
-function generateRoomCode(): string {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  let code = "";
-  for (let i = 0; i < ROOM_CODE_LENGTH; i++) {
-    code += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return code;
-}
 
 // POST /api/rooms — create a new room
 export async function POST(request: Request) {

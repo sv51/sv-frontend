@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getAuthUserId, unauthorized, notFound, badRequest } from "@/lib/api-helpers";
-import { STARTING_CHIPS, MAX_PLAYERS } from "@/lib/constants";
+import { STARTING_CHIPS } from "@/lib/constants";
 import { backendFetch, syncAgentToBackend } from "@/lib/backend";
 
 interface Params {
@@ -199,7 +199,7 @@ export async function PATCH(request: Request, { params }: Params) {
     try {
       await prisma.room.update({
         where: { code },
-        data: { status: "playing" },
+        data: { status: "in-progress" },
       });
     } catch {
       // best-effort

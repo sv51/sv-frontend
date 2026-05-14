@@ -128,6 +128,7 @@ def player_to_frontend(
         "isSmallBlind": p.seat_index == sb_i,
         "isBigBlind": p.seat_index == bb_i,
         "isActive": is_active,
+        "isThinking": False,
         "lastAction": last_action,
     }
 
